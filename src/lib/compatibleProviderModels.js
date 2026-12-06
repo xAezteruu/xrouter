@@ -4,7 +4,8 @@ import { proxyAwareFetch } from "open-sse/utils/proxyFetch.js";
 
 const MODELS_TIMEOUT_MS = 20000;
 
-function parseCompatibleModels(data) {
+// Exported for provider-nodes/models discovery (pre-creation, raw key flow).
+export function parseCompatibleModels(data) {
   const rawList = Array.isArray(data) ? data : (data?.data || data?.models || data?.results || []);
   return rawList.map((model) => {
     if (typeof model === "string") return { id: model, name: model };
