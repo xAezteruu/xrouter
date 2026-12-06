@@ -78,6 +78,9 @@ export default function CompatibleModelsSection({ providerStorageAlias, provider
   const [importTotals, setImportTotals] = useState(null);
   const [testingModelId, setTestingModelId] = useState(null);
   const [modelTestResults, setModelTestResults] = useState({});
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerModels, setPickerModels] = useState([]);
+  const [pickerSearch, setPickerSearch] = useState("");
 
   const handleTestModel = async (modelId) => {
     if (testingModelId) return;
@@ -168,8 +171,41 @@ export default function CompatibleModelsSection({ providerStorageAlias, provider
         return;
       }
 
-      setImportTotals({ done: 0, total: toAdd.length });
+      // Open the picker modal instead of importing everything blindly
+      setPickerModels(toAdd.map((id) => ({ id, selected: true })));
+      setPickerSearch("");
+      setPickerOpen(true);
+    } catch (error) {
+      console.log("Error importing models:", error);
+      alert("Error importing models: " + (error?.message || "Network error"));
+    } finally {
+      setImporting(false);
+      setImportTotals(null);
+    }
+  };
 
+  const canImport = connections.some((conn) => conn.isActive !== false);
+
+  const filteredPickerModels = pickerModels.filter((m) => m.id.toLowerCase().includes(pickerSearch.toLowerCase()));
+  const selectedCount = pickerModels.filter((m) => m.selected).length;
+
+  const togglePickerModel = (id) => {
+    setPickerModels((prev) => prev.map((m) => (m.id === id ? { ...m, selected: !m.selected } : m)));
+  };
+
+  const toggleAllFiltered = () => {
+    const allSelected = filteredPickerModels.every((m) => m.selected);
+    const ids = new Set(filteredPickerModels.map((m) => m.id));
+    setPickerModels((prev) => prev.map((m) => (ids.has(m.id) ? { ...m, selected: !allSelected } : m)));
+  };
+
+  const confirmPickerImport = async () => {
+    const toAdd = pickerModels.filter((m) => m.selected).map((m) => m.id);
+    if (toAdd.length === 0) return;
+    setPickerOpen(false);
+    setImporting(true);
+    setImportTotals({ done: 0, total: toAdd.length });
+    try {
       // Fast batch import via single POST request
       const batchRes = await fetch("/api/models/custom", {
         method: "POST",
@@ -194,8 +230,6 @@ export default function CompatibleModelsSection({ providerStorageAlias, provider
       setImportTotals(null);
     }
   };
-
-  const canImport = connections.some((conn) => conn.isActive !== false);
 
   return (
     <div className="flex flex-col gap-4">
@@ -263,6 +297,67 @@ export default function CompatibleModelsSection({ providerStorageAlias, provider
               : null
           }
         />
+      )}
+
+      {pickerOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setPickerOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-xl border border-border bg-background shadow-xl flex flex-col max-h-[80vh]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-4 border-b border-border">
+              <h3 className="text-sm font-semibold">Select models to import</h3>
+              <p className="text-xs text-text-muted mt-0.5">
+                {selectedCount} of {pickerModels.length} selected
+              </p>
+              <input
+                type="text"
+                value={pickerSearch}
+                onChange={(e) => setPickerSearch(e.target.value)}
+                placeholder="Search models..."
+                className="w-full mt-2 px-3 py-1.5 text-sm border border-border rounded-lg bg-background focus:outline-none focus:border-primary"
+              />
+            </div>
+            <div className="flex-1 overflow-y-auto p-2">
+              {filteredPickerModels.length === 0 ? (
+                <p className="text-xs text-text-muted p-3">No models match the search.</p>
+              ) : (
+                filteredPickerModels.map((m) => (
+                  <label
+                    key={m.id}
+                    className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-sidebar/50 cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={m.selected}
+                      onChange={() => togglePickerModel(m.id)}
+                      className="accent-primary"
+                    />
+                    <span className="text-xs font-mono truncate" title={m.id}>
+                      {m.id}
+                    </span>
+                  </label>
+                ))
+              )}
+            </div>
+            <div className="p-3 border-t border-border flex items-center justify-between gap-2">
+              <Button size="sm" variant="secondary" onClick={() => setPickerOpen(false)}>
+                Cancel
+              </Button>
+              <div className="flex items-center gap-2">
+                <Button size="sm" variant="secondary" onClick={toggleAllFiltered}>
+                  {filteredPickerModels.every((m) => m.selected) ? "Deselect shown" : "Select shown"}
+                </Button>
+                <Button size="sm" icon="download" onClick={confirmPickerImport} disabled={selectedCount === 0}>
+                  Import ({selectedCount})
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
