@@ -8,7 +8,7 @@ import { planBulkAdd } from "@/shared/utils/bulkAdd";
 
 const BULK_PLACEHOLDER = `name1|sk-key1\nname2|sk-key2\nsk-key-only-auto-named`;
 
-export default function AddApiKeyModal({ isOpen, provider, providerName, isCompatible, isAnthropic, authType, authHint, website, proxyPools, error, existingNames, onSave, onBulkDone, onClose }) {
+export default function AddApiKeyModal({ isOpen, provider, providerName, isCompatible, isAnthropic, authType, authHint, website, proxyPools, error, existingNames, onSave, onBulkDone, onClose, baseUrl, nodeType }) {
   const NONE_PROXY_POOL_VALUE = "__none__";
   const isOllamaLocal = provider === "ollama-local";
   const isCookie = authType === "cookie";
@@ -139,6 +139,14 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
   const [bulkResult, setBulkResult] = useState(null); // { success, failed }
   const [bulkProgress, setBulkProgress] = useState(null); // { done, total } while bulk import runs
 
+  // Model discovery for compatible nodes: fetch /models with the key being
+  // added, let the user pick which models to import together with the key.
+  const [fetchedModels, setFetchedModels] = useState(null); // [{id, name}]
+  const [selectedModels, setSelectedModels] = useState(() => new Set());
+  const [modelSearch, setModelSearch] = useState("");
+  const [fetchingModels, setFetchingModels] = useState(false);
+  const [modelFetchResult, setModelFetchResult] = useState(null); // {valid, error, count}
+
   const buildProviderSpecificData = () => {
     const data = {};
     if (formData.proxyPoolId && formData.proxyPoolId !== NONE_PROXY_POOL_VALUE) {
@@ -188,6 +196,73 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
     }
   };
 
+  const handleFetchModels = async () => {
+    if (!isCompatible || !baseUrl || !formData.apiKey || fetchingModels) return;
+    setFetchingModels(true);
+    setModelFetchResult(null);
+    try {
+      const res = await fetch("/api/provider-nodes/models", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          baseUrl,
+          apiKey: formData.apiKey,
+          type: nodeType || (isAnthropic ? "anthropic-compatible" : "openai-compatible"),
+        }),
+      });
+      const data = await res.json().catch(() => ({ valid: false, error: "Invalid response" }));
+      if (data.valid && data.models?.length > 0) {
+        setFetchedModels(data.models);
+        setSelectedModels(new Set(data.models.map((m) => m.id)));
+        setModelSearch("");
+        setModelFetchResult({ valid: true, count: data.models.length });
+        // Prefill the connection default model with the first discovery hit.
+        if (!formData.defaultModel.trim() && data.models[0]?.id) {
+          setFormData((prev) => ({ ...prev, defaultModel: data.models[0].id }));
+        }
+      } else {
+        setFetchedModels(null);
+        setSelectedModels(new Set());
+        setModelFetchResult({ valid: false, error: data.error || "Failed to fetch models" });
+      }
+    } catch {
+      setModelFetchResult({ valid: false, error: "Network error" });
+    } finally {
+      setFetchingModels(false);
+    }
+  };
+
+  const toggleModel = (id) => {
+    setSelectedModels((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const filteredModels = (fetchedModels || []).filter((m) => {
+    const q = modelSearch.trim().toLowerCase();
+    if (!q) return true;
+    return m.id.toLowerCase().includes(q) || (m.name || "").toLowerCase().includes(q);
+  });
+
+  const allFilteredSelected =
+    filteredModels.length > 0 &&
+    filteredModels.every((m) => selectedModels.has(m.id));
+
+  const toggleAllFiltered = () => {
+    setSelectedModels((prev) => {
+      const next = new Set(prev);
+      if (allFilteredSelected) {
+        filteredModels.forEach((m) => next.delete(m.id));
+      } else {
+        filteredModels.forEach((m) => next.add(m.id));
+      }
+      return next;
+    });
+  };
+
   const handleSubmit = async () => {
     if (!provider) return;
     if (!isOllamaLocal && !formData.apiKey) return;
@@ -231,7 +306,8 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
         priority: formData.priority,
         proxyPoolId: formData.proxyPoolId === NONE_PROXY_POOL_VALUE ? null : formData.proxyPoolId,
         testStatus: isValid ? "active" : "unknown",
-        providerSpecificData: buildProviderSpecificData()
+        providerSpecificData: buildProviderSpecificData(),
+        importModels: isCompatible && selectedModels.size > 0 ? Array.from(selectedModels) : undefined,
       });
     } finally {
       clearTimeout(timeoutTimer);
@@ -291,6 +367,10 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
     setGeminiPsidts("");
     setGrokSso("");
     setGrokSsoRw("");
+    setFetchedModels(null);
+    setSelectedModels(new Set());
+    setModelSearch("");
+    setModelFetchResult(null);
     onClose();
   };
 
@@ -504,12 +584,87 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
           />
         )}
         {isCompatible && (
-          <Input
-            label="Default Model"
-            value={formData.defaultModel}
-            onChange={(e) => setFormData({ ...formData, defaultModel: e.target.value })}
-            placeholder={isAnthropic ? "claude-3-5-sonnet-latest" : "gpt-4o-mini"}
-          />
+          <>
+            <Input
+              label="Default Model"
+              value={formData.defaultModel}
+              onChange={(e) => setFormData({ ...formData, defaultModel: e.target.value })}
+              placeholder={isAnthropic ? "claude-3-5-sonnet-latest" : "gpt-4o-mini"}
+            />
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+              <Button
+                onClick={handleFetchModels}
+                disabled={!formData.apiKey || fetchingModels || !baseUrl}
+                variant="secondary"
+                className="w-full sm:w-auto"
+              >
+                {fetchingModels ? "Fetching..." : "Fetch Models"}
+              </Button>
+              {modelFetchResult && (
+                modelFetchResult.valid ? (
+                  <>
+                    <Badge variant="success">Valid</Badge>
+                    <span className="text-sm text-text-muted">{modelFetchResult.count} models found</span>
+                  </>
+                ) : (
+                  <div className="flex flex-col gap-1">
+                    <Badge variant="error">Invalid</Badge>
+                    {modelFetchResult.error && <span className="text-xs text-danger">{modelFetchResult.error}</span>}
+                  </div>
+                )
+              )}
+            </div>
+            {fetchedModels?.length > 0 && (
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-medium">
+                    Import models with this key{" "}
+                    <span className="text-text-muted">({selectedModels.size}/{fetchedModels.length})</span>
+                  </p>
+                  <button
+                    type="button"
+                    onClick={toggleAllFiltered}
+                    className="text-xs text-primary hover:underline disabled:opacity-50"
+                    disabled={filteredModels.length === 0}
+                  >
+                    {allFilteredSelected ? "Deselect shown" : "Select all shown"}
+                  </button>
+                </div>
+                <Input
+                  label=""
+                  value={modelSearch}
+                  onChange={(e) => setModelSearch(e.target.value)}
+                  placeholder="Search models..."
+                />
+                <div className="flex flex-col gap-1 max-h-48 overflow-y-auto rounded-md border border-border p-1">
+                  {filteredModels.length === 0 ? (
+                    <p className="text-xs text-text-muted p-2">No models match the search.</p>
+                  ) : (
+                    filteredModels.map((m) => (
+                      <label
+                        key={m.id}
+                        className="flex items-center gap-2.5 px-2 py-1.5 rounded hover:bg-sidebar/50 cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          className="size-4 accent-primary shrink-0"
+                          checked={selectedModels.has(m.id)}
+                          onChange={() => toggleModel(m.id)}
+                        />
+                        <span className="text-sm truncate flex-1" title={m.id}>{m.id}</span>
+                        {m.name && m.name !== m.id && (
+                          <span className="text-xs text-text-muted truncate max-w-[40%]">{m.name}</span>
+                        )}
+                      </label>
+                    ))
+                  )}
+                </div>
+                <p className="text-xs text-text-muted">
+                  Selected models are batch-imported to this node right after the key is saved.
+                </p>
+              </div>
+            )}
+          </>
         )}
         {isOllamaLocal && (
           <p className="text-xs text-text-muted">
@@ -645,6 +800,8 @@ AddApiKeyModal.propTypes = {
   })),
   error: PropTypes.string,
   existingNames: PropTypes.arrayOf(PropTypes.string),
+  baseUrl: PropTypes.string,
+  nodeType: PropTypes.string,
   onSave: PropTypes.func.isRequired,
   onBulkDone: PropTypes.func,
   onClose: PropTypes.func.isRequired,

@@ -918,11 +918,14 @@ export default function ProviderDetailPage() {
 
   const handleSaveApiKey = async (formData) => {
     setAddConnectionError("");
+    // importModels is a modal-only field (picked models to batch-import with
+    // the key) — strip it before posting the connection payload.
+    const { importModels, ...payload } = formData;
     try {
       const res = await fetch("/api/providers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider: providerId, ...formData }),
+        body: JSON.stringify({ provider: providerId, ...payload }),
       });
 
       let data = null;
@@ -933,6 +936,27 @@ export default function ProviderDetailPage() {
       }
 
       if (res.ok) {
+        // Batch-import the models picked in the Add API Key modal. The key is
+        // already saved, so an import failure must not lose the save — warn
+        // and move on instead (models can be re-imported any time).
+        if (Array.isArray(importModels) && importModels.length > 0) {
+          try {
+            const mRes = await fetch("/api/models/custom", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                providerAlias: providerId,
+                models: importModels.map((id) => ({ id, type: "llm" })),
+              }),
+            });
+            if (!mRes.ok) {
+              const md = await mRes.json().catch(() => ({}));
+              alert(`API key saved, but model import failed: ${md?.error || mRes.status}`);
+            }
+          } catch {
+            alert("API key saved, but model import failed: network error");
+          }
+        }
         setShowAddApiKeyModal(false);
         await fetchConnections();
         return;
@@ -2070,6 +2094,8 @@ export default function ProviderDetailPage() {
         providerName={providerInfo.name}
         isCompatible={isCompatible}
         isAnthropic={isAnthropicCompatible}
+        baseUrl={providerNode?.baseUrl || ""}
+        nodeType={providerNode?.type || ""}
         authType={providerInfo?.authType}
         authHint={providerInfo?.authHint}
         website={providerInfo?.website}
