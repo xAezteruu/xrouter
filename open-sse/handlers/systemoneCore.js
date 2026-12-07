@@ -16,18 +16,16 @@ import { generateSessionId } from "../executors/opencode-zen.js";
  * - body.assets {key: {type:"image", format, data_base64}} → image blocks appended
  */
 function buildGoogleDecisionsBody(body, model) {
-  // Google-native client: body.input already speaks Google's schema — pass it
-  // through untouched instead of normalizing it away.
-  if (body.state === undefined || body.state === null) {
-    return { ...body, state: undefined, model };
-  }
   const toBlock = (el) => {
     if (typeof el === "string") return { type: "text", text: el };
     if (!el || typeof el !== "object") return null;
     if (Array.isArray(el.messages)) return el.messages.flatMap((m) => toBlock(m) || []);
     if (Array.isArray(el.content)) return el.content.flatMap((p) => toBlock(p) || []);
+    if (Array.isArray(el.contents)) return el.contents.flatMap((p) => toBlock(p) || []);
     if (el.type) {
-      switch (el.type) {
+      // OpenAI Responses-style types map to Google block types.
+      const type = el.type === "input_text" ? "text" : el.type === "input_image" ? "image" : el.type;
+      switch (type) {
         case "text":
           return { type: "text", text: el.text ?? el.content ?? "" };
         case "image":
@@ -38,13 +36,13 @@ function buildGoogleDecisionsBody(body, model) {
           const mime =
             el.mime_type ??
             el.mimeType ??
-            (el.type === "document"
+            (type === "document"
               ? "application/pdf"
               : el.format
-                ? `${el.type}/${el.format === "jpg" ? "jpeg" : el.format}`
-                : { image: "image/png", audio: "audio/mp3", video: "video/mp4" }[el.type]);
+                ? `${type}/${el.format === "jpg" ? "jpeg" : el.format}`
+                : { image: "image/png", audio: "audio/mp3", video: "video/mp4" }[type]);
           return {
-            type: el.type,
+            type,
             ...(data ? { data } : el.uri ? { uri: el.uri } : {}),
             ...(mime ? { mime_type: mime } : {}),
           };
@@ -62,41 +60,51 @@ function buildGoogleDecisionsBody(body, model) {
 
   const imageMime = (fmt, fallback) => `image/${fmt === "jpg" ? "jpeg" : fmt || fallback}`;
 
-  let blocks = [];
-  const state = body.state;
-  if (state && typeof state === "object" && !Array.isArray(state) && Array.isArray(state.messages)) {
-    blocks = state.messages.flatMap((m) => toBlock(m) || []);
-  } else {
-    const els = Array.isArray(state) ? state : [state];
+  // Normalize any accepted shape into a non-empty block list, or null.
+  const collectBlocks = (v) => {
+    if (v === undefined || v === null || v === "") return null;
+    const els = Array.isArray(v) ? v : [v];
+    const blocks = [];
     for (const el of els) {
       const b = toBlock(el);
       if (Array.isArray(b)) blocks.push(...b);
       else if (b) blocks.push(b);
     }
-  }
+    return blocks.length ? blocks : null;
+  };
 
-  // TypeSafe assets map: {key: {type:"image", format, data_base64|part}}
+  // `input` wins when it carries usable content; `state` is the fallback.
+  // A junk state must never clobber a valid input (and vice versa).
+  let blocks = collectBlocks(body.input) || collectBlocks(body.state);
+
+  // TypeSafe assets map: {key: {type:"image", format, data_base64|uri}}
   if (body.assets && typeof body.assets === "object") {
     for (const a of Object.values(body.assets)) {
       if (a && a.type === "image" && (a.data_base64 || a.uri)) {
+        blocks = blocks || [];
         blocks.push({
           type: "image",
           ...(a.data_base64 ? { data: a.data_base64 } : { uri: a.uri }),
-          mime_type: imageMime(a.format, "png"),
+          mime_type: a.mime_type ?? imageMime(a.format, "png"),
         });
       }
     }
+  }
+
+  if (!blocks || blocks.length === 0) {
+    // Signal the caller to reject cleanly — never send an empty input upstream.
+    return null;
   }
 
   // Collapse a lone text block back to the plain string form from the docs.
   const input =
     blocks.length === 1 && blocks[0]?.type === "text"
       ? blocks[0].text
-      : blocks.length > 0
-        ? blocks
-        : undefined;
+      : blocks;
 
-  return { ...body, input, state: undefined, assets: undefined, model };
+  // Google strictly validates request params (unknown keys are rejected),
+  // so send exactly the documented three and nothing else.
+  return { model, input, questions: body.questions ?? {} };
 }
 
 /**
@@ -159,6 +167,12 @@ export async function handleSystemoneCore({
     cfg?.adapter === "google-decisions"
       ? buildGoogleDecisionsBody(body, model)
       : { ...body, model };
+  if (requestBody === null) {
+    return createErrorResult(
+      HTTP_STATUS.BAD_REQUEST,
+      "Could not derive input content. Send `input` (string, or blocks like [{\"type\":\"text\",\"text\":\"...\"}]) or `state` (string, Content blocks, [{role,content}] messages, {contents:[...]}, or {messages:[...]}) together with `questions`."
+    );
+  }
 
   log?.debug?.("SYSTEMONE", `${provider.toUpperCase()} | ${model}`);
 
