@@ -8,9 +8,9 @@ import { RuntimeI18nProvider } from "@/i18n/RuntimeI18nProvider";
 // Hook console immediately at module load time (server-side only, runs once)
 initConsoleLogCapture();
 
-// Geist Sans + Geist Mono — typeface dev-tool yang presisi (bukan font bawaan).
-import { GeistSans } from "geist/font/sans";
-import { GeistMono } from "geist/font/mono";
+// Geist Sans/Mono are self-hosted for the SPA (web/src/fonts.css defines the
+// same --font-geist-sans/--font-geist-mono variables); the next/font loader
+// (geist package) was removed with the Next.js runtime.
 
 export const metadata = {
   title: "X Router - AI Infrastructure Management",
@@ -32,7 +32,7 @@ export const viewport = {
 export default function RootLayout({ children }) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body className={`${GeistSans.variable} ${GeistMono.variable} font-sans antialiased`}>
+      <body className="font-sans antialiased">
         <ThemeProvider>
           <RuntimeI18nProvider>
             {children}
