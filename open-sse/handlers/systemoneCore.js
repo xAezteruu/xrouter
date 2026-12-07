@@ -4,6 +4,102 @@ import { PROVIDER_MEDIA } from "../providers/index.js";
 import { generateSessionId } from "../executors/opencode-zen.js";
 
 /**
+ * Normalize any accepted state shape into Google's Decisions API "input".
+ * Google schema: Input = string | Content | Content[] where Content blocks are
+ * {type: "text"|"image"|"audio"|"video"|"document", text|data|uri, mime_type}.
+ * Accepted inbound shapes (TypeSafe-compatible superset):
+ * - "plain text"                                   → single text block as string
+ * - Content / Content[] with type                  → field-renamed as needed
+ * - [{role, content}] chat messages                → flattened text/image blocks
+ * - {content: "..."} / {text: "..."}               → single text block
+ * - {messages: [...]} wrapper                      → flattened message blocks
+ * - body.assets {key: {type:"image", format, data_base64}} → image blocks appended
+ */
+function buildGoogleDecisionsBody(body, model) {
+  // Google-native client: body.input already speaks Google's schema — pass it
+  // through untouched instead of normalizing it away.
+  if (body.state === undefined || body.state === null) {
+    return { ...body, state: undefined, model };
+  }
+  const toBlock = (el) => {
+    if (typeof el === "string") return { type: "text", text: el };
+    if (!el || typeof el !== "object") return null;
+    if (Array.isArray(el.messages)) return el.messages.flatMap((m) => toBlock(m) || []);
+    if (Array.isArray(el.content)) return el.content.flatMap((p) => toBlock(p) || []);
+    if (el.type) {
+      switch (el.type) {
+        case "text":
+          return { type: "text", text: el.text ?? el.content ?? "" };
+        case "image":
+        case "audio":
+        case "video":
+        case "document": {
+          const data = el.data ?? el.data_base64;
+          const mime =
+            el.mime_type ??
+            el.mimeType ??
+            (el.type === "document"
+              ? "application/pdf"
+              : el.format
+                ? `${el.type}/${el.format === "jpg" ? "jpeg" : el.format}`
+                : { image: "image/png", audio: "audio/mp3", video: "video/mp4" }[el.type]);
+          return {
+            type: el.type,
+            ...(data ? { data } : el.uri ? { uri: el.uri } : {}),
+            ...(mime ? { mime_type: mime } : {}),
+          };
+        }
+        default:
+          return null;
+      }
+    }
+    if (typeof el.content === "string") {
+      return { type: "text", text: (el.role ? `${el.role}: ` : "") + el.content };
+    }
+    if (typeof el.text === "string") return { type: "text", text: el.text };
+    return null;
+  };
+
+  const imageMime = (fmt, fallback) => `image/${fmt === "jpg" ? "jpeg" : fmt || fallback}`;
+
+  let blocks = [];
+  const state = body.state;
+  if (state && typeof state === "object" && !Array.isArray(state) && Array.isArray(state.messages)) {
+    blocks = state.messages.flatMap((m) => toBlock(m) || []);
+  } else {
+    const els = Array.isArray(state) ? state : [state];
+    for (const el of els) {
+      const b = toBlock(el);
+      if (Array.isArray(b)) blocks.push(...b);
+      else if (b) blocks.push(b);
+    }
+  }
+
+  // TypeSafe assets map: {key: {type:"image", format, data_base64|part}}
+  if (body.assets && typeof body.assets === "object") {
+    for (const a of Object.values(body.assets)) {
+      if (a && a.type === "image" && (a.data_base64 || a.uri)) {
+        blocks.push({
+          type: "image",
+          ...(a.data_base64 ? { data: a.data_base64 } : { uri: a.uri }),
+          mime_type: imageMime(a.format, "png"),
+        });
+      }
+    }
+  }
+
+  // Collapse a lone text block back to the plain string form from the docs.
+  const input =
+    blocks.length === 1 && blocks[0]?.type === "text"
+      ? blocks[0].text
+      : blocks.length > 0
+        ? blocks
+        : undefined;
+
+  return { ...body, input, state: undefined, assets: undefined, model };
+}
+
+/**
  * Core System One (Jev) handler — native decision payload pass-through.
  * URL/headers come from the registry's systemoneConfig; body and JSON response
  * are forwarded untouched (decision models have no chat translation layer).
@@ -28,8 +124,15 @@ export async function handleSystemoneCore({
   }
 
   // Validate input at the trust boundary; question-level shape is upstream's job.
-  if (body.state === undefined || body.state === null) {
-    return createErrorResult(HTTP_STATUS.BAD_REQUEST, "Missing required field: state");
+  // TypeSafe clients send "state"; Google-native clients may send "input".
+  if (
+    (body.state === undefined || body.state === null) &&
+    (body.input === undefined || body.input === null)
+  ) {
+    return createErrorResult(
+      HTTP_STATUS.BAD_REQUEST,
+      "Missing required field: state (or input)"
+    );
   }
   if (!body.questions || typeof body.questions !== "object" || Array.isArray(body.questions)) {
     return createErrorResult(HTTP_STATUS.BAD_REQUEST, "Missing required field: questions");
@@ -50,9 +153,11 @@ export async function handleSystemoneCore({
     "x-opencode-session": generateSessionId(),
   };
   // Google's Decisions API takes "input" where TypeSafe sends "state".
+  // Google input schema: string | Content | Content[], with blocks
+  // {type: text|image|audio|video|document, text|data|uri, mime_type}.
   const requestBody =
     cfg?.adapter === "google-decisions"
-      ? { ...body, input: body.state, state: undefined, model }
+      ? buildGoogleDecisionsBody(body, model)
       : { ...body, model };
 
   log?.debug?.("SYSTEMONE", `${provider.toUpperCase()} | ${model}`);

@@ -33,7 +33,7 @@ import * as log from "../utils/logger.js";
 import { updateProviderCredentials, checkAndRefreshToken } from "../services/tokenRefresh.js";
 import { getProjectIdForConnection } from "open-sse/services/projectId.js";
 import { stripModelContextMarker } from "open-sse/utils/modelMarkers.js";
-import { isValidModel } from "open-sse/config/providerModels.js";
+import { isValidModel, PROVIDER_MODELS } from "open-sse/config/providerModels.js";
 import { resolveTokenmaxxingOrder } from "../services/tokenmaxxing.js";
 
 
@@ -324,6 +324,16 @@ export async function handleChat(request, clientRawRequest = null, options = {})
  */
 async function handleSingleModelChat(body, modelStr, clientRawRequest = null, request = null, apiKey = null, requestedModel = null) {
   const modelInfo = await getModelInfo(modelStr);
+
+  // System One decision models (e.g. gemini-decision-1) have no chat surface —
+  // generateContent would 404 upstream. Point the caller at the right endpoint.
+  const catalogKind = PROVIDER_MODELS?.[modelInfo.provider]?.find?.((m) => m?.id === modelInfo.model)?.kind;
+  if (catalogKind === "systemone") {
+    return errorResponse(
+      HTTP_STATUS.BAD_REQUEST,
+      `Model '${modelInfo.model}' is a System One decision model and does not support chat completions. Send TypeSafe decision payloads (state + questions) to POST /v1/systemone instead.`
+    );
+  }
 
   // If provider is null, this might be a combo name - check and handle.
   // A studio name may also resolve here: getModelInfo answers a studio that

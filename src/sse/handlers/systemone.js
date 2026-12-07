@@ -68,8 +68,9 @@ export async function handleSystemone(request) {
     log.warn("SYSTEMONE", "Missing model");
     return errorResponse(HTTP_STATUS.BAD_REQUEST, "Missing model");
   }
-  if (body.state === undefined || body.state === null) {
-    return errorResponse(HTTP_STATUS.BAD_REQUEST, "Missing required field: state");
+  // TypeSafe clients send "state"; Google-native clients may send "input".
+  if ((body.state === undefined || body.state === null) && (body.input === undefined || body.input === null)) {
+    return errorResponse(HTTP_STATUS.BAD_REQUEST, "Missing required field: state (or input)");
   }
   if (!body.questions || typeof body.questions !== "object" || Array.isArray(body.questions)) {
     return errorResponse(HTTP_STATUS.BAD_REQUEST, "Missing required field: questions");
