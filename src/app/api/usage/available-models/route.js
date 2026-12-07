@@ -1,6 +1,6 @@
 import { NextResponse } from "@/shims/nextServer.js";
 import { getSessionContext } from "@/lib/auth/dashboardPermissions";
-import { filterModelsByAllowedModels, collapseModelsByAdmittedId, createCustomProviderModelEntry, worstModelStatus } from "@/lib/usage/availableModels.js";
+import { filterModelsByAllowedModels, createCustomProviderModelEntry, worstModelStatus } from "@/lib/usage/availableModels.js";
 import { AI_MODELS } from "@/shared/constants/config";
 import { FREE_PROVIDERS, getProviderAlias, isAnthropicCompatibleProvider, isOpenAICompatibleProvider, resolveProviderId } from "@/shared/constants/providers";
 import { fetchCompatibleProviderModels } from "@/lib/compatibleProviderModels.js";
