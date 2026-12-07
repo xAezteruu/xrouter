@@ -4,12 +4,29 @@
 // keep returning the exact same shape — the Hono router passes the Response
 // through untouched.
 //
+// Cookie mutations made through next/headers cookies() are queued per-request
+// and attached here — the same point where Next.js attaches them to the
+// outgoing response.
+import { takePendingCookies } from "./nextHeaders.js";
+
 // Supported surface (mirrors the APIs the codebase actually calls):
 //   NextResponse.json(body, init?)   — 1217 call sites
 //   NextResponse.redirect(url, init?) — 18 call sites (307 default)
 //   NextResponse.next(init?)          — guard/middleware files (x-middleware-next: 1)
 //   new NextResponse(body, init?)     — body: string | null | ReadableStream
 export class NextResponse extends Response {
+  constructor(body, init) {
+    super(body, init);
+    // Attach cookies mutated via cookies().set/delete during this request.
+    try {
+      for (const cookie of takePendingCookies()) {
+        this.headers.append("set-cookie", cookie);
+      }
+    } catch {
+      // Never let cookie bookkeeping break a response.
+    }
+  }
+
   static json(body, init = {}) {
     const headers = new Headers(init?.headers || {});
     if (!headers.has("content-type")) {

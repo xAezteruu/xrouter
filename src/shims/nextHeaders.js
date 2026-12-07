@@ -9,7 +9,9 @@
 //   (await cookies()).delete(name, options?)
 //   (await headers()).get(name)         — string | null
 import { AsyncLocalStorage } from "node:async_hooks";
-import { getCookie, setCookie, deleteCookie } from "hono/cookie";
+import { getCookie } from "hono/cookie";
+
+import { serialize } from "hono/utils/cookie";
 
 const requestStore = new AsyncLocalStorage();
 
@@ -20,7 +22,29 @@ export function currentRequestContext() {
 
 /** Run `fn` with `c` bound as the current request scope (server/app.js calls this). */
 export function runWithRequestContext(c, fn) {
-  return requestStore.run({ c }, fn);
+  return requestStore.run({ c, pendingCookies: [] }, fn);
+}
+
+/**
+ * Cookies mutated via cookies().set/delete are queued here instead of being
+ * written on the Hono context immediately: handlers return their own Response
+ * object (NextResponse), which would otherwise REPLACE the context headers and
+ * silently drop every Set-Cookie (this is exactly how Next.js behaves too —
+ * cookie mutations are attached to the response Next generates at the end).
+ */
+function queueCookie(serialized) {
+  const store = requestStore.getStore();
+  if (!store) return;
+  if (!Array.isArray(store.pendingCookies)) store.pendingCookies = [];
+  store.pendingCookies.push(serialized);
+}
+
+/** Serialized Set-Cookie strings queued by cookies().set/delete this request. */
+export function takePendingCookies() {
+  const store = requestStore.getStore();
+  const out = Array.isArray(store?.pendingCookies) ? store.pendingCookies : [];
+  if (store) store.pendingCookies = [];
+  return out;
 }
 
 const DEFAULT_COOKIE_PATH = "/";
@@ -77,14 +101,22 @@ export function cookies() {
       return getCookie(c, name) !== undefined;
     },
     set(name, value, options) {
-      // hono/cookie writes the Set-Cookie header on the context directly.
-      setCookie(c, name, value, normalizeSetOptions(options));
+      // Queue the serialized cookie — NextResponse attaches pending Set-Cookie
+      // headers when it is constructed (handlers return their own Response).
+      queueCookie(
+        serialize(name, value, normalizeSetOptions(options))
+      );
     },
     delete(name, options = {}) {
-      deleteCookie(c, name, {
-        path: options.path ?? DEFAULT_COOKIE_PATH,
-        ...(options.domain ? { domain: options.domain } : {}),
-      });
+      // Mirror hono/cookie deleteCookie semantics: expired cookie, same path.
+      queueCookie(
+        serialize(name, "", {
+          path: options.path ?? DEFAULT_COOKIE_PATH,
+          ...(options.domain ? { domain: options.domain } : {}),
+          maxAge: 0,
+          expires: new Date(0),
+        })
+      );
     },
   };
 }
