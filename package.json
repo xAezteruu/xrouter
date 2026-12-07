@@ -16,7 +16,8 @@
   "scripts": {
     "dev": "bun --watch server/index.js",
     "dev:next": "cross-env NEXT_DIST_DIR=.next-dev next dev --port 20128 --hostname 127.0.0.1",
-    "build": "next build --webpack",
+    "build": "bunx --bun vite build",
+    "build:next": "next build --webpack",
     "build:go": "node scripts/build-bridge.mjs",
     "build:go:raw": "go build -trimpath -ldflags=\"-s -w\" -o bin/xrouter ./cmd/xrouter && (which upx >/dev/null 2>&1 && upx --best --lzma bin/xrouter || true)",
     "start": "bun server/index.js",
@@ -85,6 +86,7 @@
   "devDependencies": {
     "@babel/parser": "^8.1.2",
     "@tailwindcss/postcss": "^4.1.18",
+    "@tailwindcss/vite": "^4.3.5",
     "@types/better-sqlite3": "^7.6.11",
     "@types/diff": "^7.0.1",
     "@types/js-yaml": "^4.0.9",
@@ -92,11 +94,14 @@
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.7",
     "@types/react-syntax-highlighter": "^15.2.3",
+    "@vitejs/plugin-react": "^6.3.1",
     "cross-env": "^10.1.0",
     "eslint": "^8.57.1",
     "eslint-config-next": "14.2.35",
     "postcss": "^8.5.6",
+    "react-router-dom": "^7.18.7",
     "tailwindcss": "^4",
-    "typescript": "^5.6.3"
+    "typescript": "^5.6.3",
+    "vite": "^8.4.1"
   }
 }

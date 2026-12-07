@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
+    <meta name="theme-color" content="#0a0a0a" />
+    <meta name="description" content="One endpoint for all your AI providers. Manage keys, monitor usage, and scale effortlessly." />
+    <title>X Router - AI Infrastructure Management</title>
+    <script>
+      // process.env replacement target for the client bundle (vite define maps
+      // the `process.env` token here; NEXT_PUBLIC_* values are baked in).
+      window.process = window.process || { env: {} };
+    </script>
+  </head>
+  <body class="font-sans antialiased">
+    <div id="__next"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
