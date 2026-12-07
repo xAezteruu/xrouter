@@ -1,6 +1,5 @@
-import { getAdapter } from "@/lib/db/driver.js";
-import { getShareToken, touchShareToken } from "@/lib/db/repos/abuseRepo.js";
-import { getApiKeyById } from "@/lib/db/repos/apiKeysRepo.js";
+import { useEffect, useState } from "react";
+import { useParams } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
@@ -16,20 +15,6 @@ export const dynamic = "force-dynamic";
  */
 
 const DAYS_SHOWN = 14;
-const LATENCY_SAMPLE = 400;
-
-function dayStartIso() {
-  const d = new Date();
-  d.setUTCHours(0, 0, 0, 0);
-  return d.toISOString();
-}
-
-function monthStartIso() {
-  const d = new Date();
-  d.setUTCDate(1);
-  d.setUTCHours(0, 0, 0, 0);
-  return d.toISOString();
-}
 
 function fmt(n) {
   return new Intl.NumberFormat("en-US").format(Number(n) || 0);
@@ -47,132 +32,6 @@ function compact(n) {
 function ms(value) {
   const v = Number(value) || 0;
   return v >= 1000 ? `${(v / 1000).toFixed(2)}s` : `${Math.round(v)}ms`;
-}
-
-function lastDays(count) {
-  const out = [];
-  const now = new Date();
-  now.setUTCHours(0, 0, 0, 0);
-  for (let i = count - 1; i >= 0; i--) {
-    const d = new Date(now.getTime() - i * 86_400_000);
-    out.push(d.toISOString().slice(0, 10));
-  }
-  return out;
-}
-
-function percentiles(values) {
-  const list = values.filter((v) => Number.isFinite(v) && v > 0).sort((a, b) => a - b);
-  if (!list.length) return null;
-  const at = (q) => list[Math.min(list.length - 1, Math.floor((q / 100) * list.length))];
-  return {
-    n: list.length,
-    avg: Math.round(list.reduce((s, v) => s + v, 0) / list.length),
-    p50: at(50),
-    p95: at(95),
-    min: list[0],
-    max: list[list.length - 1],
-  };
-}
-
-async function collect(db, keyRow) {
-  const keyValue = keyRow?.key || "";
-  const resetMs = keyRow?.lastResetAt ? new Date(keyRow.lastResetAt).getTime() : NaN;
-  const resetAt = Number.isFinite(resetMs) ? new Date(resetMs).toISOString() : null;
-  const one = (sql, args) => db.get(sql, args) || {};
-  const scope = resetAt
-    ? `FROM usageHistory WHERE apiKey = ? AND timestamp >= ?`
-    : `FROM usageHistory WHERE apiKey = ?`;
-  const scopeArgs = resetAt ? [keyValue, resetAt] : [keyValue];
-
-  const total = one(
-    `SELECT COUNT(*) AS requests, COALESCE(SUM(promptTokens),0) AS input, COALESCE(SUM(completionTokens),0) AS output,
-            COALESCE(SUM(cost),0) AS cost ${scope}`,
-    scopeArgs
-  );
-  const today = one(
-    `SELECT COUNT(*) AS requests, COALESCE(SUM(promptTokens),0) AS input, COALESCE(SUM(completionTokens),0) AS output
-     ${scope} AND timestamp >= ?`,
-    [...scopeArgs, dayStartIso()]
-  );
-  const month = one(
-    `SELECT COUNT(*) AS requests, COALESCE(SUM(promptTokens),0) AS input, COALESCE(SUM(completionTokens),0) AS output
-     ${scope} AND timestamp >= ?`,
-    [...scopeArgs, monthStartIso()]
-  );
-
-  const statusRows = db.all(`SELECT status, COUNT(*) AS n ${scope} GROUP BY status`, scopeArgs) || [];
-  const statuses = new Map(statusRows.map((r) => [String(r.status || "unknown"), Number(r.n) || 0]));
-  const failed = Array.from(statuses.entries())
-    .filter(([s]) => !["ok", "success", "200"].includes(s.toLowerCase()))
-    .reduce((sum, [, n]) => sum + n, 0);
-
-  const dayRows = db.all(
-    `SELECT substr(timestamp,1,10) AS day, COUNT(*) AS n, COALESCE(SUM(promptTokens+completionTokens),0) AS tokens
-     ${scope} GROUP BY day`,
-    scopeArgs
-  ) || [];
-  const byDay = new Map(dayRows.map((r) => [r.day, { requests: Number(r.n) || 0, tokens: Number(r.tokens) || 0 }]));
-  const days = lastDays(DAYS_SHOWN).map((day) => ({ day, ...(byDay.get(day) || { requests: 0, tokens: 0 }) }));
-
-  const models = (db.all(
-    `SELECT model, COUNT(*) AS n, COALESCE(SUM(promptTokens+completionTokens),0) AS tokens
-     ${scope} GROUP BY model ORDER BY n DESC LIMIT 6`,
-    scopeArgs
-  ) || []).map((r) => ({ model: String(r.model || "unknown"), requests: Number(r.n) || 0, tokens: Number(r.tokens) || 0 }));
-
-  const recent = (db.all(
-    `SELECT timestamp, model, promptTokens, completionTokens, cost, status
-     ${scope} ORDER BY timestamp DESC LIMIT 8`,
-    scopeArgs
-  ) || []).map((r) => ({
-    timestamp: r.timestamp,
-    model: String(r.model || "—"),
-    tokens: (Number(r.promptTokens) || 0) + (Number(r.completionTokens) || 0),
-    cost: Number(r.cost) || 0,
-    status: String(r.status || "unknown"),
-  }));
-
-  // Latency lives in requestDetails, which keys rows by the masked credential.
-  let latency = { ttft: null, total: null };
-  const masked = keyValue.length > 10 ? `${keyValue.slice(0, 6)}...${keyValue.slice(-4)}` : "";
-  if (masked) {
-    const detailSql = resetAt
-      ? `SELECT data FROM requestDetails WHERE data LIKE ? AND timestamp >= ? ORDER BY timestamp DESC LIMIT ?`
-      : `SELECT data FROM requestDetails WHERE data LIKE ? ORDER BY timestamp DESC LIMIT ?`;
-    const detailArgs = resetAt
-      ? [`%${masked}%`, resetAt, LATENCY_SAMPLE]
-      : [`%${masked}%`, LATENCY_SAMPLE];
-    const detail = db.all(detailSql, detailArgs) || [];
-    const ttft = [];
-    const totals = [];
-    for (const row of detail) {
-      try {
-        const parsed = JSON.parse(row.data);
-        if (parsed?.latency?.ttft) ttft.push(Number(parsed.latency.ttft));
-        if (parsed?.latency?.total) totals.push(Number(parsed.latency.total));
-      } catch {
-        /* a row that will not parse is simply not a latency sample */
-      }
-    }
-    latency = { ttft: percentiles(ttft), total: percentiles(totals) };
-  }
-
-  const sum = (row) => ({
-    ...row,
-    tokens: (Number(row.input) || 0) + (Number(row.output) || 0),
-  });
-
-  return {
-    total: sum(total),
-    today: sum(today),
-    month: sum(month),
-    errorCount: failed,
-    statuses: Array.from(statuses.entries()).map(([status, n]) => ({ status, n })),
-    days,
-    models,
-    recent,
-    latency,
-  };
 }
 
 /* ------------------------------------------------------------------ primitives */
@@ -458,11 +317,52 @@ function UnavailableState({ title, message }) {
   );
 }
 
-export default async function SharePage({ params }) {
-  const { token } = await params;
-  const share = await getShareToken(token);
+function LoadingState() {
+  return (
+    <main className="min-h-screen bg-bg text-text-main">
+      <div className="mx-auto w-full max-w-[980px] px-5 py-10">
+        <Wordmark />
+        <div className="relative mt-8 overflow-hidden rounded-md border border-border bg-surface">
+          <div className="border-b border-border px-[18px] py-2">
+            <span className="text-[11px] uppercase tracking-[0.08em] text-text-muted">Loading</span>
+          </div>
+          <p className="px-[18px] py-4 text-sm text-text-muted">Reading usage records…</p>
+        </div>
+      </div>
+    </main>
+  );
+}
 
-  if (!share) {
+export default function SharePage() {
+  // SPA pages render without props; the [token] segment comes from useParams.
+  // Aggregates are fetched from GET /api/share/[token] — the URL token is the
+  // whole authorisation, and responses never carry a credential value.
+  const { token } = useParams() || {};
+  const [state, setState] = useState({ loading: Boolean(token) });
+
+  useEffect(() => {
+    if (!token) {
+      setState({ loading: false, status: "unknown" });
+      return;
+    }
+    let alive = true;
+    setState({ loading: true });
+    fetch(`/api/share/${encodeURIComponent(token)}`)
+      .then(async (r) => {
+        const body = await r.json().catch(() => ({}));
+        if (alive) setState({ loading: false, ...body });
+      })
+      .catch(() => {
+        if (alive) setState({ loading: false, status: "unknown" });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [token]);
+
+  if (state.loading) return <LoadingState />;
+
+  if (state.status === "unknown") {
     return (
       <UnavailableState
         title="Link unavailable"
@@ -470,17 +370,7 @@ export default async function SharePage({ params }) {
       />
     );
   }
-
-  const key = await getApiKeyById(share.apiKeyId).catch(() => null);
-  if (!key) {
-    return (
-      <UnavailableState
-        title="Link unavailable"
-        message="This share link is unknown, expired, or has been revoked. Ask whoever issued it for a new one."
-      />
-    );
-  }
-  if (!key.isActive) {
+  if (state.status === "disabled") {
     return (
       <UnavailableState
         title="Apikey is disabled"
@@ -488,9 +378,18 @@ export default async function SharePage({ params }) {
       />
     );
   }
-  const db = await getAdapter();
-  const s = await collect(db, key);
-  await touchShareToken(token);
+  if (!state.share || !state.key || !state.data) {
+    return (
+      <UnavailableState
+        title="Link unavailable"
+        message="Usage figures for this link could not be loaded right now. Try again in a moment."
+      />
+    );
+  }
+
+  const share = state.share;
+  const key = state.key;
+  const s = state.data;
 
   const requests = Number(s.total.requests) || 0;
   const successRate = requests > 0 ? (((requests - s.errorCount) / requests) * 100).toFixed(1) : "100.0";
@@ -526,7 +425,7 @@ export default async function SharePage({ params }) {
                 ? `expires ${new Date(share.expiresAt).toISOString().slice(0, 10)}`
                 : "no expiry"}
             </div>
-            <div className="tabular-nums">{fmt((Number(share.viewCount) || 0) + 1)} views</div>
+            <div className="tabular-nums">{fmt(Number(share.viewCount) || 0)} views</div>
           </div>
         </header>
 

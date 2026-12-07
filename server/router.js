@@ -24,17 +24,20 @@ function compileRoute(segments) {
   const honoParts = [];
   const regexParts = [];
   const names = [];
+  // Capture-group index: only dynamic segments capture, so the name entry has
+  // to remember which regex group it maps to (static segments add no group).
+  let captureIndex = 0;
   for (const seg of segments) {
     const catchAll = seg.match(/^\[\.\.\.(\w+)\]$/);
     const dynamic = seg.match(/^\[(\w+)\]$/);
     if (catchAll) {
       honoParts.push("*");
       regexParts.push("(.+)");
-      names.push({ name: catchAll[1], catchAll: true });
+      names.push({ name: catchAll[1], catchAll: true, capture: captureIndex++ });
     } else if (dynamic) {
       honoParts.push(":" + dynamic[1]);
       regexParts.push("([^/]+)");
-      names.push({ name: dynamic[1] });
+      names.push({ name: dynamic[1], capture: captureIndex++ });
     } else {
       honoParts.push(seg);
       regexParts.push(seg.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
@@ -50,9 +53,11 @@ function extractParams(route, pathname) {
   const match = route.regex.exec(pathname);
   if (!match) return null;
   const params = {};
-  route.names.forEach((entry, i) => {
+  route.names.forEach((entry) => {
     if (!entry) return;
-    const raw = match[i + 1] ?? "";
+    // Match the regex group this dynamic segment compiled to — the names
+    // array also holds nulls for static segments, which capture nothing.
+    const raw = match[(entry.capture ?? 0) + 1] ?? "";
     if (entry.catchAll) {
       params[entry.name] = raw.split("/").map((part) => {
         try { return decodeURIComponent(part); } catch { return part; }

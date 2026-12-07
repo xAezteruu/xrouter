@@ -1,7 +1,7 @@
-import { getMachineId } from "@/shared/utils/machine";
+import { useMachineId } from "@/shared/hooks/useMachineId";
 import CLIToolsPageClient from "./CLIToolsPageClient";
 
-export default async function CLIToolsPage() {
-  const machineId = await getMachineId();
+export default function CLIToolsPage() {
+  const machineId = useMachineId();
   return <CLIToolsPageClient machineId={machineId} />;
 }

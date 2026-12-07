@@ -1,7 +1,7 @@
-import { getMachineId } from "@/shared/utils/machine";
+import { useMachineId } from "@/shared/hooks/useMachineId";
 import EndpointPageClient from "./EndpointPageClient";
 
-export default async function EndpointPage() {
-  const machineId = await getMachineId();
+export default function EndpointPage() {
+  const machineId = useMachineId();
   return <EndpointPageClient machineId={machineId} />;
 }

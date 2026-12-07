@@ -47,6 +47,10 @@ const PUBLIC_API_PATHS = [
   "/api/models/test",
   "/api/model",
   "/api/usage",
+  // Public share monitor: the URL token is the whole authorisation and the
+  // handler returns aggregates only, never a credential. Prefix rule is safe
+  // here — every /api/share/* child is token-gated the same way.
+  "/api/share",
 ];
 
 // Discovery paths that answer "what can I call" with no credential at all. They

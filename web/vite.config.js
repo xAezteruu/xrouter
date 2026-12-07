@@ -76,6 +76,7 @@ export default defineConfig({
       "next/link": path.resolve(HERE, "src/shims/nextLink.jsx"),
       "next/navigation": path.resolve(HERE, "src/shims/nextNavigation.js"),
       "next/image": path.resolve(HERE, "src/shims/nextImage.jsx"),
+      "next/dynamic": path.resolve(HERE, "src/shims/nextDynamic.jsx"),
       // Same semantics as the Next webpack fallback (fs: false, path: false):
       // shared modules guarded by typeof window keep importing these, the
       // browser bundle gets an empty module.
