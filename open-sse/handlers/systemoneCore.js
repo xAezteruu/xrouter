@@ -36,15 +36,24 @@ export async function handleSystemoneCore({
   }
 
   // noAuth free lanes carry accessToken "public" from the credential stub.
+  // Google's Decisions API authenticates with x-goog-api-key, not Bearer.
   const token = credentials?.apiKey || credentials?.accessToken;
   const headers = {
     "Content-Type": "application/json",
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(token
+      ? cfg?.authHeader
+        ? { [cfg.authHeader]: token }
+        : { Authorization: `Bearer ${token}` }
+      : {}),
     ...(cfg.headers || {}),
     // Zen lanes expect the official client session header on every request.
     "x-opencode-session": generateSessionId(),
   };
-  const requestBody = { ...body, model };
+  // Google's Decisions API takes "input" where TypeSafe sends "state".
+  const requestBody =
+    cfg?.adapter === "google-decisions"
+      ? { ...body, input: body.state, state: undefined, model }
+      : { ...body, model };
 
   log?.debug?.("SYSTEMONE", `${provider.toUpperCase()} | ${model}`);
 
@@ -84,7 +93,12 @@ export async function handleSystemoneCore({
   return {
     success: true,
     usage: usage
-      ? { prompt_tokens: usage.input_tokens || 0, completion_tokens: usage.output_tokens || 0 }
+      ? {
+          prompt_tokens:
+            usage.input_tokens ?? usage.total_input_tokens ?? 0,
+          completion_tokens:
+            usage.output_tokens ?? usage.total_output_tokens ?? 0,
+        }
       : null,
     response: new Response(JSON.stringify(responseBody), {
       headers: {

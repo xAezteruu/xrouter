@@ -38,6 +38,7 @@ export default {
   models: [
     { id: "gemini-4-argon", name: "Gemini 4 Argon" },
     { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash" },
+    { id: "gemini-decision-1", name: "Gemini Decision 1", kind: "systemone" },
     { id: "gemini-3.7-flash", name: "Gemini 3.7 Flash" },
     { id: "gemini-3.6-flash", name: "Gemini 3.6 Flash" },
     { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash Lite" },
@@ -67,7 +68,14 @@ export default {
     { id: "gemini-2.5-pro-preview-tts", name: "Gemini 2.5 Pro TTS", kind: "tts" },
     { id: "embedding-001", name: "Embedding 001", dimensions: 768, kind: "embedding" },
   ],
-  serviceKinds: ["llm","embedding","image","imageToText","webSearch","tts","stt"],
+  serviceKinds: ["llm","embedding","image","imageToText","webSearch","tts","stt","systemone"],
+  // Google Decisions API (gemini-decision-1): POST /v1beta/decisions with
+  // x-goog-api-key auth; TypeSafe "state" maps to Google's "input" field.
+  systemoneConfig: {
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/decisions",
+    authHeader: "x-goog-api-key",
+    adapter: "google-decisions",
+  },
   ttsConfig: {
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/models",
     authType: "apikey",
