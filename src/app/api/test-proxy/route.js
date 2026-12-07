@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { Agent, fetch as undiciFetch } from "undici";
 
 export const dynamic = "force-dynamic";

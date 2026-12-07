@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { audit } from "@/lib/auth/auditLog";
 import { claimVoucher, getVoucherByCode, getActiveBansosVoucher } from "@/lib/localDb";
 import { getClientIp } from "@/lib/auth/loginLimiter";

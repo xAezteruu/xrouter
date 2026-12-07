@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { getV2RayStatus, startV2RayFromLink, stopV2Ray } from "@/lib/v2ray/manager.js";
 
 export async function GET() {

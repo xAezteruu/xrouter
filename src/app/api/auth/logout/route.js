@@ -1,5 +1,5 @@
-import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
+import { NextResponse } from "@/shims/nextServer.js";
+import { cookies } from "@/shims/nextHeaders.js";
 import {
   clearDashboardAuthCookie,
   getDashboardAuthSession,

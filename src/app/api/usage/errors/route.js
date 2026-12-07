@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { getAdapter } from "@/lib/db/driver.js";
 import { getSessionContext } from "@/lib/auth/dashboardPermissions";
 import { parseAllowedModels, matchesAllowedModels } from "@/lib/db/repos/allowedModels.js";

@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { getApiKeys } from "@/lib/localDb";
 import { getAdapter } from "@/lib/db/driver.js";
 import { getSessionContext } from "@/lib/auth/dashboardPermissions";

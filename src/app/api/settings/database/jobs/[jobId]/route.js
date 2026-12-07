@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { verifyDashboardPassword } from "@/lib/auth/dashboardSession";
 import { verifyPollToken, PASSWORD_HEADER } from "@/lib/db/importJobAuth.js";
 import { getImportJob } from "@/lib/db/importJobs";

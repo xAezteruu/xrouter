@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { getPxpipeStats } from "@/lib/pxpipe/events.js";
 
 export const dynamic = "force-dynamic";

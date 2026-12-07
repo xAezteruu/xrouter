@@ -1,5 +1,5 @@
-import { NextResponse } from "next/server";
-import { headers } from "next/headers";
+import { NextResponse } from "@/shims/nextServer.js";
+import { headers } from "@/shims/nextHeaders.js";
 
 export async function POST() {
   if (process.env.NODE_ENV === "production") {

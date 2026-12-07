@@ -1,5 +1,5 @@
-import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
+import { NextResponse } from "@/shims/nextServer.js";
+import { cookies } from "@/shims/nextHeaders.js";
 import { getDashboardAuthSession } from "@/lib/auth/dashboardSession";
 import { getApiKeys, updateApiKey } from "@/lib/db/repos/apiKeysRepo.js";
 import { recordSecurityEvent } from "@/lib/db/repos/securityLogRepo.js";

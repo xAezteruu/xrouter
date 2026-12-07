@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { getSettings } from "@/lib/localDb";
 import { getPxpipeStatus } from "@/lib/pxpipe/service.js";
 

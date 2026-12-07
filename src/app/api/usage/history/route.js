@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { getUsageHistory } from "@/lib/usageDb";
 import { getSessionContext } from "@/lib/auth/dashboardPermissions";
 

@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { runHealthCheck } from "@/lib/pxpipe/service.js";
 
 export const dynamic = "force-dynamic";

@@ -1,4 +1,4 @@
-import { cookies } from "next/headers";
+import { cookies } from "@/shims/nextHeaders.js";
 import { getDashboardAuthSession } from "@/lib/auth/dashboardSession";
 import { FULL_PERMISSIONS, normalizePermissions } from "@/lib/auth/permissionPaths";
 

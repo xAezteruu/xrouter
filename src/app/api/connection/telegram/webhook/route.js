@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { getConnectionConfig } from "@/lib/db/repos/connectionRepo";
 
 export const dynamic = "force-dynamic";

@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { randomUUID } from "crypto";
 import { createProviderConnection } from "@/models";
 import {

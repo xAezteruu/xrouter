@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { getProxyPools, deleteProxyPools, getProviderConnections } from "@/models";
 
 export const dynamic = "force-dynamic";

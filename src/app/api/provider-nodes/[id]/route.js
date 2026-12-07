@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { deleteProviderConnectionsByProvider, deleteProviderNode, getProviderConnections, getProviderNodeById, updateProviderConnection, updateProviderNode, getCustomModels, deleteCustomModel, getModelAliases, deleteModelAlias } from "@/models";
 import { normalizeLogo } from "@/shared/utils/providerLogo";
 import { assertPublicUrlResolved } from "@/shared/utils/ssrfGuard";

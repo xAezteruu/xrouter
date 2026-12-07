@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { getProviderConnections } from "@/models";
 import {
   FREE_PROVIDERS,

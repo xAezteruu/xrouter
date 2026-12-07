@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { getTeamById, updateTeam, deleteTeam } from "@/lib/db/repos/teamsRepo.js";
 
 export async function GET(request, { params }) {

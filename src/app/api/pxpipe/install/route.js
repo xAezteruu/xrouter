@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { installPxpipe } from "@/lib/pxpipe/install.js";
 import { unloadPxpipe } from "@/lib/pxpipe/loader.js";
 import { runHealthCheck } from "@/lib/pxpipe/service.js";

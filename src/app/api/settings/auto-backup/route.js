@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { getAutoBackupConfig, setAutoBackupConfig, getAutoBackupStatus } from "@/lib/db/repos/autoBackupRepo.js";
 import { configureTelegramBackup, getTelegramBackupState, sendTelegramBackupNow } from "@/shared/services/telegramBackup";
 import { verifyDashboardPassword } from "@/lib/auth/dashboardSession";

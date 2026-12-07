@@ -1,2 +1,2 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 export { GET, OPTIONS } from "./models/route.js";

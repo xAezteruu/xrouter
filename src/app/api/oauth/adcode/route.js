@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { createProviderConnection } from "@/models";
 import crypto from "node:crypto";
 import fs from "node:fs";

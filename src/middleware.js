@@ -4,7 +4,7 @@
 // Origin / no Sec-Fetch-Site headers) pass untouched.
 // Build-time & runtime conflict prevention: avoid having both middleware.js and proxy.js in src/
 // Xiaomi MiMo reverse proxy logic is safely routed through src/lib/mimoReverseProxy.js
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 

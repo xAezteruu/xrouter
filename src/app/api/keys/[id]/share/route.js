@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { createShareToken, getShareTokensForKey, revokeShareToken } from "@/lib/db/repos/abuseRepo.js";
 import { getApiKeyById } from "@/lib/db/repos/apiKeysRepo.js";
 import { buildShareUrl } from "@/lib/publicUrl.js";

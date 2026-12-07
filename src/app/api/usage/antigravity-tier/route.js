@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { getSessionContext } from "@/lib/auth/dashboardPermissions";
 import { getAntigravityTier } from "@/lib/usage/antigravityTier";
 

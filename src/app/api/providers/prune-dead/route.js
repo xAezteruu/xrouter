@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { pruneDeadProviderConnections } from "@/lib/localDb";
 import { recordSecurityEvent } from "@/lib/db/repos/securityLogRepo.js";
 

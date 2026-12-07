@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { getModelAliases, setModelAlias, deleteModelAlias } from "@/models";
 import { reconcileAllowedModels } from "@/lib/db/repos/apiKeysRepo";
 

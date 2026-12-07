@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { stopHeadroomProxy } from "@/lib/headroom/process";
 
 export const dynamic = "force-dynamic";

@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { validateApiKey } from "@/lib/localDb";
 import { collectFreePiStats } from "@/lib/freepiStats";
 

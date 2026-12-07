@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { FILTERS, FALLBACK_SUGGESTIONS } from "./filters.js";
 import REGISTRY from "open-sse/providers/registry/index.js";
 import { getSyncedFreeCatalog, syncOneFreeCatalog, startFreeCatalogSync, filterByProbeCache } from "@/shared/services/freeCatalogSync.js";

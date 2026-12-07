@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { access, constants } from "fs/promises";
 import { homedir } from "os";
 import { join } from "path";

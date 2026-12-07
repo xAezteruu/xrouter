@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { createProxyPool } from "@/models";
 import {
   NETLIFY_API,

@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { getComboById, updateCombo, deleteCombo, getComboByName, getCombos } from "@/lib/localDb";
 import { getStudioModels } from "@/lib/db/repos/modelEditorRepo.js";
 import { studioReachesCombo, describeComboCycle } from "@/shared/utils/studioComboGuard.js";

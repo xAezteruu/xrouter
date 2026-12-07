@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { sendToChild, findPlugin } from "@/lib/mcp/stdioSseBridge";
 
 export const runtime = "nodejs";

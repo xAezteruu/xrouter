@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { getSettings, updateSettings } from "@/lib/localDb";
 import { clearPluginCache } from "@/lib/plugins/customPluginsRuntime";
 import { CUSTOM_PLUGIN_KEYS } from "@/shared/constants/pluginKeys";

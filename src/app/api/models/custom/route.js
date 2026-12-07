@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { getCustomModels, addCustomModel, deleteCustomModel } from "@/models";
 import { reconcileAllowedModels } from "@/lib/db/repos/apiKeysRepo";
 import { CAPACITY_META, isSttTransport } from "@/shared/constants/models";

@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { getConnectionConfig, setConnectionConfig } from "@/lib/db/repos/connectionRepo";
 import { getSettings } from "@/lib/localDb";
 import { APP_CONFIG } from "@/shared/constants/config";

@@ -1,8 +1,8 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { getSettings } from "@/lib/localDb";
 import bcrypt from "bcryptjs";
 import crypto from "node:crypto";
-import { cookies } from "next/headers";
+import { cookies } from "@/shims/nextHeaders.js";
 import { setDashboardAuthCookie } from "@/lib/auth/dashboardSession";
 import { isOidcConfigured } from "@/lib/auth/oidc";
 import { isSamlConfigured } from "@/lib/auth/saml.js";

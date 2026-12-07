@@ -1,7 +1,7 @@
 import os from "os";
 import { exec } from "child_process";
 import { promisify } from "util";
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { isTailscaleInstalled, isTailscaleLoggedIn, isSystemDaemonRunning, getTailscaleBin, TAILSCALE_SOCKET } from "@/lib/tunnel";
 import { getCachedPassword, loadEncryptedPassword } from "@/mitm/manager";
 

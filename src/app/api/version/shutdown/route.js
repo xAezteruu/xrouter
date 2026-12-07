@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { killAppProcesses } from "@/lib/appUpdater";
 import { closeDb } from "@/lib/db/driver";
 

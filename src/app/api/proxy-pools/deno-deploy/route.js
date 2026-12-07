@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { createProxyPool } from "@/models";
 
 const DENO_V2_API = "https://api.deno.com/v2";

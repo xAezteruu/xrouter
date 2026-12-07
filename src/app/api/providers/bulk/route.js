@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { getAdapter } from "@/lib/db/driver.js";
 import { bulkCreateProviderConnections } from "@/lib/db/repos/connectionsRepo.js";
 import { resolveProviderId } from "@/shared/constants/providers";

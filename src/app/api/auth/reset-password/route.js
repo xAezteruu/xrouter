@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { updateSettings } from "@/lib/localDb";
 import { isLocalRequest } from "@/dashboardGuard";
 

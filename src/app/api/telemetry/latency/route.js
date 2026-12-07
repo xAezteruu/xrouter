@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { getOverheadReport, resetOverheadMetrics } from "open-sse/utils/overheadTracker.js";
 
 export const dynamic = "force-dynamic";

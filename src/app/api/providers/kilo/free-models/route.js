@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 
 const KILO_MODELS_URL = "https://api.kilo.ai/api/gateway/models";
 

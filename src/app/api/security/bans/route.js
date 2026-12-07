@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { getIpBans, banIp, unbanIp, unbanIps, pruneExpiredIpBans } from "@/lib/db/repos/abuseRepo.js";
 import { listJailedIps, isIpJailed } from "@/lib/security/ipJail.js";
 

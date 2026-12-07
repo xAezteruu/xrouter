@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { getSparks } from "@/lib/db/repos/usageRepo.js";
 import { getSessionContext } from "@/lib/auth/dashboardPermissions";
 

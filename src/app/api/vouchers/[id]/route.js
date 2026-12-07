@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { getVoucherById, updateVoucher, deleteVoucher, getVoucherClaims } from "@/lib/localDb";
 
 export async function GET(request, { params }) {

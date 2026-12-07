@@ -1,5 +1,5 @@
-import { cookies } from "next/headers";
-import { NextResponse } from "next/server";
+import { cookies } from "@/shims/nextHeaders.js";
+import { NextResponse } from "@/shims/nextServer.js";
 import { LOCALE_COOKIE, normalizeLocale, isSupportedLocale } from "@/i18n/config";
 
 export async function POST(request) {

@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "@/shims/nextServer.js";
 import { getAdapter } from "@/lib/db/driver.js";
 import { getTokenSavingsReport } from "open-sse/rtk/tokenSaverStats.js";
 
