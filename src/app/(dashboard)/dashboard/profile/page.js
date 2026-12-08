@@ -7,7 +7,6 @@ import LanguageSwitcher from "@/shared/components/LanguageSwitcher";
 import { cn } from "@/shared/utils/cn";
 import { APP_CONFIG } from "@/shared/constants/config";
 import { getPreferredLocale } from "@/i18n/preference";
-import { LOCALE_FLAGS } from "@/shared/constants/locales";
 
 function formatCountdown(ms) {
   const total = Math.floor(Math.max(0, Number.isFinite(ms) ? ms : 0) / 1000);
