@@ -153,14 +153,15 @@ export const MODEL_CAPABILITIES = {
   "deepseek-v4-flash-vision-exp": { vision: true, reasoning: true, thinkingFormat: "deepseek", contextWindow: 1000000, maxOutput: 384000 },
 
   // FreePI "Savant 1.4" (rebadged DeepSeek V4 Flash 0731 snapshot, stats_id
-  // deepseek/deepseek-v4-flash-0731). The model page advertises a 1,048,576
-  // window, but FreePI's free-tier serving rejects anything past ~455k with
-  // 413 context_too_long (measured through the gateway: 452,887 prompt tokens
-  // accepted, 455,124 rejected). Advertise the serving ceiling, not the
-  // datasheet window, so clients compact before FreePI hard-fails the turn.
-  // Text-only: image parts are stripped by the executor (freepi free accounts
-  // answer 403 image_input_not_allowed).
-  "savant-1.4": { contextWindow: 455000 },
+  // deepseek/deepseek-v4-flash-0731). Datasheet: 1,048,576 context / 943,718
+  // max output, text-only. Verified empirically through the gateway
+  // (2026-12-08): fresh nonce-echoed requests accepted at 1,002,891 and
+  // 1,048,891 prompt tokens; hard failure (502 upstream_error, sometimes 413
+  // context_too_long) from ~1,052,893. An earlier 455000 entry here was an
+  // artifact: FreePI's usage reporting undercounts and goes stale on some
+  // shapes, so trust only fresh accept/reject echoes. Image parts are still
+  // stripped by the executor (403 image_input_not_allowed on free accounts).
+  "savant-1.4": { contextWindow: 1048576, maxOutput: 943718 },
 
   // DeepSeek V4.1-Flash is natively multimodal — models.dev lists
   // opencode-go/deepseek-v4.1-flash with modalities.input ["text","image"] — and upstream
