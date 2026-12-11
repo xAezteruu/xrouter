@@ -171,7 +171,7 @@ function catalogKey(providerId, conn) {
   return `${providerId}:${conn?.id ?? "noauth"}`;
 }
 
-async function fetchCompatibleModelIds(connection) {
+async function fetchCompatibleModels(connection) {
   if (!connection?.apiKey) return [];
 
   const baseUrl = typeof connection?.providerSpecificData?.baseUrl === "string"
@@ -212,13 +212,23 @@ async function fetchCompatibleModelIds(connection) {
 
     const rawModels = parseOpenAIStyleModels(await response.json());
 
-    return Array.from(
-      new Set(
-        rawModels
-          .map((model) => model?.id || model?.name || model?.model)
-          .filter((modelId) => typeof modelId === "string" && modelId.trim() !== "")
-      )
-    );
+    // Keep upstream-declared metadata: ids alone throw away the one thing
+    // name-pattern matching cannot know (the real context window / caps).
+    const models = [];
+    const seen = new Set();
+    for (const model of rawModels) {
+      const id = model?.id || model?.name || model?.model;
+      if (typeof id !== "string" || id.trim() === "" || seen.has(id)) continue;
+      seen.add(id);
+      const entry = { id };
+      if (model?.capabilities && typeof model.capabilities === "object") entry.capabilities = model.capabilities;
+      const ctx = Number(model?.context_length ?? model?.contextLength ?? model?.capabilities?.contextWindow);
+      if (Number.isFinite(ctx) && ctx > 0) entry.contextLength = ctx;
+      const maxOut = Number(model?.max_completion_tokens ?? model?.maxOutput ?? model?.capabilities?.maxOutput);
+      if (Number.isFinite(maxOut) && maxOut > 0) entry.maxOutput = maxOut;
+      models.push(entry);
+    }
+    return models;
   } catch {
     return [];
   }
@@ -272,10 +282,10 @@ async function resolveCatalog(conn, providerId) {
   }
 
   if (needsCompatibleCatalog(providerId, conn)) {
-    const ids = await fetchCompatibleModelIds(conn);
-    if (ids.length > 0) {
-      entry.ids = ids;
-      persist(`compat:${key}`, { ids });
+    const models = await fetchCompatibleModels(conn);
+    if (models.length > 0) {
+      entry.models = models;
+      persist(`compat:${key}`, { models });
     }
   }
 
@@ -296,11 +306,17 @@ async function hydrate(connections) {
     pending.push(
       Promise.all([readPersisted(`live:${key}`), readPersisted(`compat:${key}`)]).then(([live, compat]) => {
         if (catalogCache.has(key)) return;
+        const models = live?.models?.length
+          ? live.models
+          : compat?.models?.length
+            ? compat.models
+            : compat?.ids?.length
+              ? compat.ids.map((id) => ({ id }))
+              : undefined;
         catalogCache.set(key, {
           providerId,
           connId: conn?.id ?? "noauth",
-          models: live?.models?.length ? live.models : undefined,
-          ids: compat?.ids?.length ? compat.ids : undefined,
+          models,
         });
       }),
     );
@@ -327,8 +343,6 @@ export async function getLiveCatalogSnapshot(connections) {
     const entry = getConnectionCatalog(conn);
     if (entry?.models?.length) {
       catalogs.set(providerId, entry.models);
-    } else if (entry?.ids?.length) {
-      catalogs.set(providerId, entry.ids.map((id) => ({ id })));
     } else {
       missing.push(providerId);
     }
@@ -372,7 +386,7 @@ export async function refreshLiveCatalogs({ reason = "scheduled" } = {}) {
 
   await Promise.all(tasks);
   lastRefreshAt = Date.now();
-  const resolved = tasks.length - [...catalogCache.values()].filter((e) => !e.models?.length && !e.ids?.length).length;
+  const resolved = tasks.length - [...catalogCache.values()].filter((e) => !e.models?.length).length;
   console.log(`[liveCatalog] ${reason}: ${resolved}/${tasks.length} provider catalogs resolved`);
   return { providers: tasks.length, resolved };
 }

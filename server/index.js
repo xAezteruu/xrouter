@@ -140,6 +140,12 @@ try {
 } catch (e) {
   console.error("[DatabaseMaintenance] start failed:", e?.message || e);
 }
+try {
+  const { startLiveCatalogRefresh } = await import("@/lib/modelCatalog/liveCatalogs.js");
+  startLiveCatalogRefresh();
+} catch (e) {
+  console.error("[LiveCatalog] start failed:", e?.message || e);
+}
 
 // Background token refresh must stop on signals (same contract as the wrapper).
 process.once("SIGINT", () => {

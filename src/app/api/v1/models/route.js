@@ -327,6 +327,16 @@ export async function buildModelsList(kindFilter, options = {}) {
     console.log("Could not fetch providers, returning all models");
   }
 
+  // Live per-provider catalogs (background-refreshed in liveCatalogs.js):
+  // upstream /models metadata the name-pattern table cannot know — real
+  // context windows, max outputs, capabilities. Cache-read only, no HTTP here.
+  let liveCatalogByProvider = new Map();
+  try {
+    const snap = await getLiveCatalogSnapshot(connections);
+    liveCatalogByProvider = snap?.catalogs || new Map();
+    requestLiveCatalogRefresh(snap?.missing);
+  } catch {}
+
   let combos = [];
   try {
     combos = await getCombos();
@@ -516,8 +526,18 @@ export async function buildModelsList(kindFilter, options = {}) {
           .filter((m) => Number.isFinite(m.contextLength) && m.contextLength > 0)
           .map((m) => [m.id, m.contextLength])
       );
-      let liveModelKindById = new Map();
-      let liveCapabilitiesById = new Map();
+      const liveModelKindById = new Map();
+      const liveCapabilitiesById = new Map();
+      // Upstream-declared metadata for this provider's catalog, when one was
+      // fetched (openai/anthropic-compatible providers without static models).
+      const catalogModels = liveCatalogByProvider.get(providerId) || [];
+      for (const cm of catalogModels) {
+        if (!cm?.id) continue;
+        const caps = cm.capabilities && typeof cm.capabilities === "object" ? { ...cm.capabilities } : {};
+        if (Number.isFinite(cm.contextLength)) caps.contextWindow = cm.contextLength;
+        if (Number.isFinite(cm.maxOutput)) caps.maxOutput = cm.maxOutput;
+        if (Object.keys(caps).length > 0) liveCapabilitiesById.set(cm.id, caps);
+      }
 
       let rawModelIds = hasExplicitEnabledModels
         ? Array.from(
@@ -601,7 +621,14 @@ export async function buildModelsList(kindFilter, options = {}) {
         })
         .filter((modelId) => typeof modelId === "string" && modelId.trim() !== "");
 
-      const mergedModelIds = Array.from(new Set([...modelIds, ...customModelIds, ...aliasModelIds]));
+      // Also list whatever the upstream catalog exposes for compatible
+      // providers with no static model table — that is the point of the
+      // live catalog. Dedup below collapses overlaps with custom models.
+      const catalogIds = isCompatibleProvider && !hasExplicitEnabledModels
+        ? catalogModels.map((m) => m?.id).filter((id) => typeof id === "string" && id.trim() !== "")
+        : [];
+
+      const mergedModelIds = Array.from(new Set([...modelIds, ...customModelIds, ...aliasModelIds, ...catalogIds]));
 
       for (const modelId of mergedModelIds) {
         // Resolve kind: prefer custom/live metadata, then static, then ID heuristics.
@@ -626,7 +653,11 @@ export async function buildModelsList(kindFilter, options = {}) {
         // dynamically-discovered LLM models still surface vision/reasoning/search/tools.
         const liveCaps = liveCapabilitiesById.get(modelId);
         const serviceCaps = capabilitiesFromServiceKind(customKind || liveKind);
-        const caps = liveCaps || serviceCaps || (kind === LLM_KIND ? getCapabilitiesForModel(providerId, modelId, catalogProvider) : null);
+        // Upstream caps win, but keep service-kind basics (tools etc.) that
+        // the upstream payload may not declare.
+        const caps = liveCaps
+          ? { ...(serviceCaps || {}), ...liveCaps }
+          : serviceCaps || (kind === LLM_KIND ? getCapabilitiesForModel(providerId, modelId, catalogProvider) : null);
         if (caps) model.capabilities = caps;
         // Token limits under the snake_case names the OpenAI/OpenRouter
         // convention uses. `capabilities.contextWindow` is camelCase and nested,
