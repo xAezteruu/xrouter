@@ -1,3 +1,19 @@
+# v0.2.0 (2026-12-11)
+
+### Feature — Runtime Migration: Hono/Bun Gateway + Vite SPA (Next.js Removed)
+
+- **Hono/Bun runtime** (`server/index.js`, `server/router.js`) — the Next.js runtime, deps and artifacts are gone (commit chain `b86aa6e`); the same 232 API routes serve through a Hono shim layer on Bun with per-request cookie queues (`c00dc9e`), a dynamic-segment router whose params index the regex groups they compiled to (`2996f1d` — before the fix every dynamic route with a static prefix, e.g. `/api/share/:token`, received an empty-string param), and the Next client pages reused through shims (`54a90f0`, `next/dynamic` -> React.lazy).
+- **SPA frontend** — `bunx --bun vite build` produces the dist the server serves; async server components are gone, machine-id and share data come from `GET /api/machine-id` + `GET /api/share/[token]` via client hooks.
+- **Upstream sync** — merge of origin/main v0.1.7 (`3918b82`) adapted to the Hono fork: Azure deployment pools, in-place OAuth reconnect, Codex lock recovery, Claude CLI fingerprint alignment, Antigravity selective hardening (Shield preserved), RTK lossless filters; upstream bug fix `LOCALE_FLAGS` dead import (`23e0e9c`).
+
+### Feature — Models: Background Live Catalog Refresh
+
+- **`/v1/models` off the slow path** (`src/lib/modelCatalog/liveCatalogs.js`, `77ab24d`) — account-backed providers (kiro, qoder, kimchi, copilot, cline, grok-cli, cursor, zed) and OpenAI/Anthropic-compatible upstreams resolve in one background pass every 10 minutes (`LIVE_CATALOG_REFRESH_MS`, disable with `LIVE_CATALOG_REFRESH=off`), cached in memory + kv, hydrated on boot. The endpoint only reads the snapshot: 10-20s with slow accounts -> 69ms, and upstream-declared metadata (real context windows, max outputs, capabilities) now reaches clients instead of the 200k default guess.
+
+### Fix — Capabilities: FreePI Savant 1.4 Real Window
+
+- **`savant-1.4` = 1,048,576 context / 943,718 max output** (`open-sse/providers/capabilities.js`, `6dc345d`) — nonce-echo controlled probes through the gateway accepted 1,048,891 prompt tokens; an earlier 455000 entry was an artifact of FreePI usage reports that undercount and go stale. Image parts stay stripped by the executor (free accounts answer 403 image_input_not_allowed).
+
 # v0.1.7 (2026-12-07)
 
 ### Improvement — Runtime & Proxy Pools: Low-vCPU Harvester Optimization & Dynamic GC Threshold
