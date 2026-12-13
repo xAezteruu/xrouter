@@ -28,6 +28,7 @@ function rowToKey(row) {
     id: row.id,
     key: row.key,
     name: row.name,
+    note: row.note || null,
     machineId: row.machineId,
     isActive: row.isActive === 1 || row.isActive === true,
     createdAt: row.createdAt,
@@ -144,6 +145,7 @@ export async function createApiKey(name, machineId, options = {}) {
   const apiKey = {
     id: uuidv4(),
     name,
+    note: typeof options.note === "string" && options.note.trim() ? options.note.trim() : null,
     key: keyString,
     machineId,
     isActive: true,
@@ -166,11 +168,12 @@ export async function createApiKey(name, machineId, options = {}) {
   };
   const permStr = typeof options.permissions === "string" ? options.permissions : JSON.stringify(apiKey.permissions);
   db.run(
-    `INSERT INTO apiKeys(id, key, name, machineId, isActive, createdAt, tokenLimit, usedTokens, resetInterval, lastResetAt, allowedModels, rpmLimit, tpmLimit, ipWhitelist, expiresAt, systemPrompt, permissions, createdBy) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO apiKeys(id, key, name, note, machineId, isActive, createdAt, tokenLimit, usedTokens, resetInterval, lastResetAt, allowedModels, rpmLimit, tpmLimit, ipWhitelist, expiresAt, systemPrompt, permissions, createdBy) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       apiKey.id,
       apiKey.key,
       apiKey.name,
+      apiKey.note,
       apiKey.machineId,
       1,
       apiKey.createdAt,
@@ -188,6 +191,7 @@ export async function createApiKey(name, machineId, options = {}) {
       apiKey.createdBy,
     ]
   );
+  invalidateApiKeyValidationCache();
   return apiKey;
 }
 
@@ -200,10 +204,11 @@ export async function updateApiKey(id, data) {
     const merged = { ...rowToKey(row), ...data };
     const permStr = typeof merged.permissions === "string" ? merged.permissions : JSON.stringify(merged.permissions || {});
     db.run(
-      `UPDATE apiKeys SET key = ?, name = ?, machineId = ?, isActive = ?, tokenLimit = ?, usedTokens = ?, resetInterval = ?, lastResetAt = ?, allowedModels = ?, rpmLimit = ?, tpmLimit = ?, ipWhitelist = ?, expiresAt = ?, systemPrompt = ?, permissions = ?, createdBy = ? WHERE id = ?`,
+      `UPDATE apiKeys SET key = ?, name = ?, note = ?, machineId = ?, isActive = ?, tokenLimit = ?, usedTokens = ?, resetInterval = ?, lastResetAt = ?, allowedModels = ?, rpmLimit = ?, tpmLimit = ?, ipWhitelist = ?, expiresAt = ?, systemPrompt = ?, permissions = ?, createdBy = ? WHERE id = ?`,
       [
         merged.key,
         merged.name,
+        merged.note || null,
         merged.machineId,
         merged.isActive ? 1 : 0,
         Number(merged.tokenLimit) || 0,
@@ -223,6 +228,7 @@ export async function updateApiKey(id, data) {
     );
     result = merged;
   });
+  invalidateApiKeyValidationCache();
   return result;
 }
 
@@ -242,13 +248,16 @@ export async function rotateApiKey(id, machineId) {
     db.run(`UPDATE apiKeys SET key = ?, machineId = ? WHERE id = ?`, [key, machineId, id]);
     result = rowToKey(db.get(`SELECT * FROM apiKeys WHERE id = ?`, [id]));
   });
+  invalidateApiKeyValidationCache();
   return result;
 }
 
 export async function deleteApiKey(id) {
   const db = await getAdapter();
   const res = db.run(`DELETE FROM apiKeys WHERE id = ?`, [id]);
-  return (res?.changes ?? 0) > 0;
+  const deleted = (res?.changes ?? 0) > 0;
+  if (deleted) invalidateApiKeyValidationCache();
+  return deleted;
 }
 
 // In-memory sliding window rate limiter state for RPM/TPM per API key
@@ -315,13 +324,34 @@ export async function getTeamSpendUsd(apiKey, sinceIso) {
   return Number(row?.totalCost) || 0;
 }
 
+const API_KEY_GUARD_CACHE_TTL_MS = 3000;
+const API_KEY_GUARD_CACHE_MAX_SIZE = 500;
+const apiKeyGuardCache =
+  globalThis.__xrouterApiKeyGuardCache instanceof Map
+    ? globalThis.__xrouterApiKeyGuardCache
+    : (globalThis.__xrouterApiKeyGuardCache = new Map());
+
+/** Clear shared short-TTL API key guard validation cache after key or DB mutations. */
+export function invalidateApiKeyValidationCache() {
+  apiKeyGuardCache.clear();
+}
+
 export async function validateApiKey(key, requestedModel = null, clientIp = null) {
   // A banned address is refused before any key is looked at, so a blocked client
   // cannot even probe which keys exist. Checked outside the transaction below.
   if (clientIp && (await isIpBanned(clientIp))) return "IP_BANNED";
 
   const db = await getAdapter();
+  const isUnconstrainedGuardCheck = requestedModel === null && clientIp === null && Boolean(key);
+  if (isUnconstrainedGuardCheck) {
+    const cached = apiKeyGuardCache.get(key);
+    if (cached && cached.adapter === db && Date.now() < cached.expiresAt) {
+      return true;
+    }
+  }
+
   let result = false;
+  let cacheEligible = false;
 
   db.transaction(() => {
     let row = db.get(`SELECT * FROM apiKeys WHERE key = ?`, [key]);
@@ -524,7 +554,26 @@ export async function validateApiKey(key, requestedModel = null, clientIp = null
     }
 
     result = true;
+    cacheEligible =
+      isUnconstrainedGuardCheck &&
+      !ipWhitelist &&
+      !teamRecord &&
+      !row.expiresAt &&
+      tokenLimit <= 0 &&
+      rpmLimit <= 0 &&
+      tpmLimit <= 0 &&
+      !acl;
   });
+
+  if (cacheEligible) {
+    if (apiKeyGuardCache.size >= API_KEY_GUARD_CACHE_MAX_SIZE) {
+      apiKeyGuardCache.delete(apiKeyGuardCache.keys().next().value);
+    }
+    apiKeyGuardCache.set(key, {
+      adapter: db,
+      expiresAt: Date.now() + API_KEY_GUARD_CACHE_TTL_MS,
+    });
+  }
 
   return result;
 }

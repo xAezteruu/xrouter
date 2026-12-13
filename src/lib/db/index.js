@@ -1,11 +1,14 @@
 // Public API barrel — all DB functions
 import { getAdapter } from "./driver.js";
 import { stringifyJson, parseJson } from "./helpers/jsonCol.js";
-import { sealCredential, unsealCredential, tryUnsealCredential } from "../vault/credentialVault.js";
+import { unsealCredential, tryUnsealCredential, UNSEAL_ERROR_MSG } from "../vault/credentialVault.js";
+import { invalidateSettingsCache } from "./repos/settingsRepo.js";
+import { invalidateApiKeyValidationCache } from "./repos/apiKeysRepo.js";
+import { invalidateConnectionSnapshot } from "./repos/connectionsRepo.js";
+import { invalidateUsageCaches } from "./repos/usageRepo.js";
+import { normalizeAutoBackupConfig } from "./repos/autoBackupRepo.js";
 
 const CONNECTION_CREDENTIAL_FIELDS = ["apiKey", "accessToken", "refreshToken"];
-const IMPORT_UNSEAL_ERROR_MSG =
-  "Credential cannot be decrypted on this machine; please re-authenticate or re-enter your API key.";
 
 function mapConnectionCredentials(data, transformFn) {
   if (!data || typeof data !== "object") return data;
@@ -31,10 +34,8 @@ function prepareImportedConnection(conn) {
       if (res.needsReauth) {
         unrecoverable = true;
       } else {
-        nextRest[field] = sealCredential(res.value);
+        nextRest[field] = res.value;
       }
-    } else {
-      nextRest[field] = sealCredential(val);
     }
   }
 
@@ -42,7 +43,7 @@ function prepareImportedConnection(conn) {
   if (unrecoverable) {
     nextRest.needsReauth = true;
     nextRest.testStatus = "needs_reauth";
-    nextRest.lastError = IMPORT_UNSEAL_ERROR_MSG;
+    nextRest.lastError = UNSEAL_ERROR_MSG;
     effectiveIsActive = 0;
   }
 
@@ -65,7 +66,7 @@ function prepareImportedConnection(conn) {
 
 // Settings
 export {
-  getSettings, updateSettings, isCloudEnabled, getCloudUrl, exportSettings,
+  getSettings, updateSettings, isCloudEnabled, getCloudUrl, exportSettings, invalidateSettingsCache,
 } from "./repos/settingsRepo.js";
 
 // Provider connections
@@ -92,7 +93,7 @@ export {
 
 // API keys
 export {
-  getApiKeys, getApiKeyById, getApiKeyByKey, createApiKey, updateApiKey, rotateApiKey, deleteApiKey, validateApiKey, recordApiKeyUsageInWindow,
+  getApiKeys, getApiKeyById, getApiKeyByKey, createApiKey, updateApiKey, rotateApiKey, deleteApiKey, validateApiKey, recordApiKeyUsageInWindow, invalidateApiKeyValidationCache,
 } from "./repos/apiKeysRepo.js";
 
 // Combos
@@ -165,7 +166,7 @@ export {
 } from "./repos/promptInjectionRepo.js";
 
 // Export/import full DB
-export async function exportDb(options = null) {
+export async function exportDb(options = null, exportOpts = null) {
   const db = await getAdapter();
   const { exportSettings } = await import("./repos/settingsRepo.js");
 
@@ -191,6 +192,7 @@ export async function exportDb(options = null) {
       id: r.id,
       key: r.key,
       name: r.name,
+      note: r.note || null,
       machineId: r.machineId,
       isActive: r.isActive === 1,
       createdAt: r.createdAt,
@@ -233,7 +235,24 @@ export async function exportDb(options = null) {
   }
   if (isIncluded("autoBackup")) {
     out.autoBackup = {};
-    for (const r of db.all(`SELECT key, value FROM kv WHERE scope = 'autoBackup'`)) out.autoBackup[r.key] = parseJson(r.value);
+    const unrecoverableAutoBackupFields = [];
+    for (const r of db.all(`SELECT key, value FROM kv WHERE scope = 'autoBackup'`)) {
+      const parsed = parseJson(r.value);
+      if (r.key === "config") {
+        const normalized = normalizeAutoBackupConfig(parsed);
+        out.autoBackup[r.key] = normalized.config;
+        if (normalized.failedFields.length > 0) {
+          unrecoverableAutoBackupFields.push(...normalized.failedFields);
+        }
+      } else {
+        out.autoBackup[r.key] = parsed;
+      }
+    }
+    if (exportOpts?.warnUnrecoverable !== false && unrecoverableAutoBackupFields.length > 0) {
+      console.warn(
+        `[CredentialVault] exported autoBackup field(s) [${unrecoverableAutoBackupFields.join(", ")}] could not be decrypted (machine ID mismatch) and remain encrypted.`
+      );
+    }
   }
 
   return out;
@@ -279,6 +298,34 @@ export async function getDbSummary() {
   return { sections, totalBytes };
 }
 
+function importAutoBackupSection(db, autoBackup) {
+  const failedFields = [];
+  db.run(`DELETE FROM kv WHERE scope = 'autoBackup'`);
+  for (const [key, value] of Object.entries(autoBackup || {})) {
+    let toStore = value;
+    if (key === "config") {
+      const normalized = normalizeAutoBackupConfig(value);
+      toStore = normalized.config;
+      if (normalized.failedFields.length > 0) failedFields.push(...normalized.failedFields);
+    }
+    db.run(`INSERT OR REPLACE INTO kv(scope, key, value) VALUES('autoBackup', ?, ?)`, [key, stringifyJson(toStore)]);
+  }
+  return failedFields;
+}
+
+function logImportWarnings(unrecoverableConnections, unrecoverableAutoBackupFields) {
+  if (unrecoverableConnections > 0) {
+    console.warn(
+      `[CredentialVault] ${unrecoverableConnections} imported connection(s) could not be decrypted (machine ID mismatch) and were marked needs_reauth.`
+    );
+  }
+  if (unrecoverableAutoBackupFields.length > 0) {
+    console.warn(
+      `[CredentialVault] imported autoBackup field(s) [${unrecoverableAutoBackupFields.join(", ")}] could not be decrypted (machine ID mismatch).`
+    );
+  }
+}
+
 export async function importDb(payload) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     throw new Error("Invalid database payload");
@@ -292,12 +339,14 @@ export async function importDb(payload) {
   }
 
   let unrecoverableConnections = 0;
+  let unrecoverableAutoBackupFields = [];
 
   db.transaction(() => {
     // Selectively wipe and restore only sections present in payload (allows partial backups & backward compatibility)
     if (payload.settings !== undefined) {
       db.run(`DELETE FROM settings`);
       db.run(`INSERT INTO settings(id, data) VALUES(1, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data`, [stringifyJson(payload.settings)]);
+      invalidateSettingsCache();
     }
 
     if (payload.providerConnections !== undefined) {
@@ -350,13 +399,15 @@ export async function importDb(payload) {
         const systemPrompt = k.systemPrompt !== undefined ? k.systemPrompt : (prev.systemPrompt || "");
         const permissions = k.permissions !== undefined ? k.permissions : (prev.permissions || "");
         const createdBy = k.createdBy !== undefined ? k.createdBy : (prev.createdBy || "");
+        const note = k.note !== undefined ? (k.note || null) : (prev.note || null);
 
         db.run(
-          `INSERT OR REPLACE INTO apiKeys(id, key, name, machineId, isActive, createdAt, tokenLimit, usedTokens, resetInterval, lastResetAt, allowedModels, rpmLimit, tpmLimit, ipWhitelist, expiresAt, systemPrompt, permissions, createdBy) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT OR REPLACE INTO apiKeys(id, key, name, note, machineId, isActive, createdAt, tokenLimit, usedTokens, resetInterval, lastResetAt, allowedModels, rpmLimit, tpmLimit, ipWhitelist, expiresAt, systemPrompt, permissions, createdBy) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             k.id,
             k.key,
             k.name || null,
+            note,
             k.machineId || null,
             k.isActive === false ? 0 : 1,
             k.createdAt || new Date().toISOString(),
@@ -375,6 +426,7 @@ export async function importDb(payload) {
           ]
         );
       }
+      invalidateApiKeyValidationCache();
     }
 
     if (payload.combos !== undefined) {
@@ -465,20 +517,20 @@ export async function importDb(payload) {
     // autoBackup rides in its own KV scope. Only touch it when the backup actually
     // carries the section: an old or partial backup must not reset the schedule.
     if (payload.autoBackup !== undefined) {
-      db.run(`DELETE FROM kv WHERE scope = 'autoBackup'`);
-      for (const [key, value] of Object.entries(payload.autoBackup || {})) {
-        db.run(`INSERT OR REPLACE INTO kv(scope, key, value) VALUES('autoBackup', ?, ?)`, [key, stringifyJson(value)]);
-      }
+      unrecoverableAutoBackupFields = importAutoBackupSection(db, payload.autoBackup);
     }
   });
 
-  if (unrecoverableConnections > 0) {
-    console.warn(
-      `[CredentialVault] ${unrecoverableConnections} imported connection(s) could not be decrypted (machine ID mismatch) and were marked needs_reauth.`
-    );
+  if (payload.providerConnections !== undefined) {
+    invalidateConnectionSnapshot();
+  }
+  if (payload.usageHistory !== undefined || payload.usageDaily !== undefined || payload.providerConnections !== undefined || payload.apiKeys !== undefined || payload.providerNodes !== undefined) {
+    invalidateUsageCaches();
   }
 
-  return await exportDb();
+  logImportWarnings(unrecoverableConnections, unrecoverableAutoBackupFields);
+
+  return await exportDb(null, { warnUnrecoverable: false });
 }
 
 // Progressive variant of importDb used by background import jobs. Same restore
@@ -536,7 +588,7 @@ export async function importDbProgressive(payload, onProgress) {
 
   if (total === 0) {
     emit("done");
-    return await exportDb();
+    return await exportDb(null, { warnUnrecoverable: false });
   }
   emit(stages[0][0]);
 
@@ -545,10 +597,12 @@ export async function importDbProgressive(payload, onProgress) {
       db.run(`DELETE FROM settings`);
       db.run(`INSERT INTO settings(id, data) VALUES(1, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data`, [stringifyJson(payload.settings)]);
     });
+    invalidateSettingsCache();
     await finishStage("settings", stages.findIndex(([name]) => name === "settings"));
   }
 
   let unrecoverableConnections = 0;
+  let unrecoverableAutoBackupFields = [];
 
   if (has("providerConnections") || has("providerNodes") || has("proxyPools")) {
     db.transaction(() => {
@@ -586,6 +640,9 @@ export async function importDbProgressive(payload, onProgress) {
         }
       }
     });
+    if (payload.providerConnections !== undefined) {
+      invalidateConnectionSnapshot();
+    }
     await finishStage("providers", stages.findIndex(([name]) => name === "providers"));
   }
 
@@ -606,13 +663,15 @@ export async function importDbProgressive(payload, onProgress) {
         const systemPrompt = k.systemPrompt !== undefined ? k.systemPrompt : (prev.systemPrompt || "");
         const permissions = k.permissions !== undefined ? k.permissions : (prev.permissions || "");
         const createdBy = k.createdBy !== undefined ? k.createdBy : (prev.createdBy || "");
+        const note = k.note !== undefined ? (k.note || null) : (prev.note || null);
 
         db.run(
-          `INSERT OR REPLACE INTO apiKeys(id, key, name, machineId, isActive, createdAt, tokenLimit, usedTokens, resetInterval, lastResetAt, allowedModels, rpmLimit, tpmLimit, ipWhitelist, expiresAt, systemPrompt, permissions, createdBy) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT OR REPLACE INTO apiKeys(id, key, name, note, machineId, isActive, createdAt, tokenLimit, usedTokens, resetInterval, lastResetAt, allowedModels, rpmLimit, tpmLimit, ipWhitelist, expiresAt, systemPrompt, permissions, createdBy) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             k.id,
             k.key,
             k.name || null,
+            note,
             k.machineId || null,
             k.isActive === false ? 0 : 1,
             k.createdAt || new Date().toISOString(),
@@ -684,6 +743,7 @@ export async function importDbProgressive(payload, onProgress) {
       }
     });
     await finishStage("usage", stages.findIndex(([name]) => name === "usage"));
+    invalidateUsageCaches();
   }
 
   if (has("modelAliases") || has("customModels") || has("mitmAlias")) {
@@ -741,21 +801,14 @@ export async function importDbProgressive(payload, onProgress) {
 
   if (has("autoBackup")) {
     db.transaction(() => {
-      db.run(`DELETE FROM kv WHERE scope = 'autoBackup'`);
-      for (const [key, value] of Object.entries(payload.autoBackup || {})) {
-        db.run(`INSERT OR REPLACE INTO kv(scope, key, value) VALUES('autoBackup', ?, ?)`, [key, stringifyJson(value)]);
-      }
+      unrecoverableAutoBackupFields = importAutoBackupSection(db, payload.autoBackup);
     });
     await finishStage("autoBackup", stages.findIndex(([name]) => name === "autoBackup"));
   }
 
-  if (unrecoverableConnections > 0) {
-    console.warn(
-      `[CredentialVault] ${unrecoverableConnections} imported connection(s) could not be decrypted (machine ID mismatch) and were marked needs_reauth.`
-    );
-  }
+  logImportWarnings(unrecoverableConnections, unrecoverableAutoBackupFields);
 
-  return await exportDb();
+  return await exportDb(null, { warnUnrecoverable: false });
 }
 
 export {

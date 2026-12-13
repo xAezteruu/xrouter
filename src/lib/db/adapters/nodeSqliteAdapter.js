@@ -1,8 +1,9 @@
 // Built-in node:sqlite adapter — available in Node >= 22.5.0.
 // No native build, no npm install. API mirrors betterSqliteAdapter.
 import { PRAGMA_SQL } from "../schema.js";
+import { hardenDbFilePermissions, withPrivateUmask } from "../paths.js";
 
-const CHECKPOINT_INTERVAL_MS = 60 * 1000;
+const CHECKPOINT_INTERVAL_MS = 5 * 60 * 1000;
 
 function cleanParams(params) {
   if (!params || !Array.isArray(params)) return params;
@@ -36,9 +37,12 @@ export async function createNodeSqliteAdapter(filePath) {
   // Dynamic import — fails on Node < 22.5 → driver.js falls back to sql.js
   const sqlite = await import("node:sqlite");
   const Database = sqlite.DatabaseSync;
-  const db = new Database(filePath);
-
-  db.exec(PRAGMA_SQL);
+  const db = withPrivateUmask(() => {
+    const instance = new Database(filePath);
+    instance.exec(PRAGMA_SQL);
+    return instance;
+  });
+  hardenDbFilePermissions(filePath);
 
   const stmtCache = new Map();
   function prepare(sql) {
@@ -50,16 +54,19 @@ export async function createNodeSqliteAdapter(filePath) {
     return stmt;
   }
 
-  // Periodic WAL checkpoint to keep -wal/-shm small
+  // Periodic PASSIVE WAL checkpoint avoids write locks; TRUNCATE runs on close/checkpoint()
   const checkpointTimer = setInterval(() => {
-    try { db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); } catch {}
+    try { db.exec("PRAGMA wal_checkpoint(PASSIVE)"); } catch {}
   }, CHECKPOINT_INTERVAL_MS);
   if (typeof checkpointTimer.unref === "function") checkpointTimer.unref();
 
   function gracefulClose() {
-    try { db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); } catch {}
+    withPrivateUmask(() => {
+      try { db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); } catch {}
+    });
     try { stmtCache.clear(); } catch {}
     try { db.close(); } catch {}
+    hardenDbFilePermissions(filePath);
   }
   const onShutdown = () => gracefulClose();
   process.once("beforeExit", onShutdown);
@@ -92,7 +99,12 @@ export async function createNodeSqliteAdapter(filePath) {
         throw e;
       }
     },
-    checkpoint() { try { db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); } catch {} },
+    checkpoint() {
+      withPrivateUmask(() => {
+        try { db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); } catch {}
+      });
+      hardenDbFilePermissions(filePath);
+    },
     close() {
       clearInterval(checkpointTimer);
       gracefulClose();
