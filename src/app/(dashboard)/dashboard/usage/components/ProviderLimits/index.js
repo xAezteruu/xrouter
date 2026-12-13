@@ -167,7 +167,12 @@ function formatTimeRemaining(value) {
 
 export default function ProviderLimits() {
   const { copied, copy } = useCopyToClipboard();
-  const searchParams = useSearchParams();
+  // The navigation shim returns a Next-style tuple [params, setter]; accept
+  // both shapes so this works under Next and the Hono/SPA runtime.
+  const _searchParamsRaw = useSearchParams();
+  const searchParams = Array.isArray(_searchParamsRaw)
+    ? _searchParamsRaw[0]
+    : _searchParamsRaw;
   const router = useRouter();
   const pathname = usePathname();
   const [connections, setConnections] = useState([]);

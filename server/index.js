@@ -146,6 +146,32 @@ try {
 } catch (e) {
   console.error("[LiveCatalog] start failed:", e?.message || e);
 }
+// Upstream v0.2.1 instrumentation boot (src/instrumentation.js register()) —
+// Next.js never runs it here, so wire the server-only sources directly.
+try {
+  const { initConsoleLogCapture } = await import("@/lib/consoleLogBuffer.js");
+  initConsoleLogCapture();
+} catch (e) {
+  console.error("[Instrumentation] consoleLogBuffer failed:", e?.message || e);
+}
+try {
+  const { installCatalogSource } = await import("open-sse/providers/catalogOverride.js");
+  await installCatalogSource();
+} catch (e) {
+  console.error("[Instrumentation] catalogOverride failed:", e?.message || e);
+}
+try {
+  const { installCustomCapsSource } = await import("open-sse/providers/customCapsOverride.js");
+  await installCustomCapsSource();
+} catch (e) {
+  console.error("[Instrumentation] customCapsOverride failed:", e?.message || e);
+}
+try {
+  const { startModelCatalogSync } = await import("@/lib/modelCatalog/sync.js");
+  startModelCatalogSync();
+} catch (e) {
+  console.error("[Instrumentation] modelCatalogSync failed:", e?.message || e);
+}
 
 // Background token refresh must stop on signals (same contract as the wrapper).
 process.once("SIGINT", () => {
