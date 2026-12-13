@@ -44,9 +44,10 @@ export function usePathname() {
 }
 
 export function useSearchParams() {
-  const [params, setParams] = useRRSearchParams();
-  const setter = (next, options = {}) => setParams(next, { replace: Boolean(options?.replace) });
-  return [params, setter];
+  // All consumers in this codebase treat the result as the params object
+  // (searchParams.get(...)), matching Next.js — return it directly.
+  const [params] = useRRSearchParams();
+  return params;
 }
 
 export { useRRParams as useParams };
