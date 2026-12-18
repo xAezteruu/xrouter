@@ -363,7 +363,10 @@ export default function ProviderDetailPage() {
       const proxyPoolsData = await proxyPoolsRes.json();
       const settingsData = settingsRes.ok ? await settingsRes.json() : {};
       if (connectionsRes.ok) {
-        const filtered = (connectionsData.connections || []).filter(c => c.provider === providerId);
+        const canonicalProvider = resolveProviderId(providerId);
+        const filtered = (connectionsData.connections || []).filter(
+          (c) => c.provider === providerId || c.provider === canonicalProvider
+        );
         setConnections(filtered);
       }
       if (proxyPoolsRes.ok) {
@@ -944,7 +947,7 @@ export default function ProviderDetailPage() {
       const res = await fetch("/api/providers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider: providerId, ...payload }),
+        body: JSON.stringify({ provider: providerId, rejectDuplicateKey: true, ...payload }),
       });
 
       let data = null;

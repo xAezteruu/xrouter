@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import PropTypes from "prop-types";
 import { Button, Badge, Input, Modal, Select, ProgressCard } from "@/shared/components";
 import { AI_PROVIDERS } from "@/shared/constants/providers";
@@ -143,6 +143,8 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
   const [bulkText, setBulkText] = useState("");
   const [bulkResult, setBulkResult] = useState(null); // { success, failed }
   const [bulkProgress, setBulkProgress] = useState(null); // { done, total } while bulk import runs
+  const wasOpenRef = useRef(false);
+  const nameEditedRef = useRef(false);
 
   // Model discovery for compatible nodes: fetch /models with the key being
   // added, let the user pick which models to import together with the key.
@@ -151,17 +153,57 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
   const [modelSearch, setModelSearch] = useState("");
   const [fetchingModels, setFetchingModels] = useState(false);
   const [modelFetchResult, setModelFetchResult] = useState(null); // {valid, error, count}
-  // Prefill the connection name as "<provider> <n>" using the indexes already
-  // taken. existingNames arrives as a new array every render, so depend on a
-  // stable key to avoid resetting what the user is typing.
+
+  // Reset form fields when opening the modal, and only update the suggested
+  // connection name while the user has not manually edited it.
   const existingNamesKey = (existingNames || []).join("\n");
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      return;
+    }
     const names = existingNamesKey ? existingNamesKey.split("\n") : [];
-    // Reset to the suggested name whenever the dialog opens.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setFormData((prev) => ({ ...prev, name: nextConnectionName(providerName || provider, names) }));
-  }, [isOpen, providerName, provider, existingNamesKey]);
+    const suggestedName = nextConnectionName(providerName || provider, names);
+    if (!wasOpenRef.current) {
+      wasOpenRef.current = true;
+      nameEditedRef.current = false;
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setFormData({
+        name: suggestedName,
+        apiKey: "",
+        defaultModel: "",
+        priority: 1,
+        proxyPoolId: NONE_PROXY_POOL_VALUE,
+        ollamaHostUrl: "",
+      });
+      setValidationResult(null);
+      setValidateError("");
+      setBulkText("");
+      setBulkResult(null);
+      setMode("single");
+      setGeminiPsid("");
+      setGeminiPsidts("");
+      setGeminiPsidcc("");
+      setGrokSso("");
+      setGrokSsoRw("");
+      setRegion(defaultRegion);
+      setCloudflareData({ accountId: "" });
+      setAzureData({
+        azureEndpoint: "",
+        apiVersion: "2024-10-01-preview",
+        deployment: "",
+        deploymentMode: "fixed",
+        deploymentNames: "",
+        organization: "",
+      });
+      setFetchedModels(null);
+      setSelectedModels(new Set());
+      setModelSearch("");
+      setModelFetchResult(null);
+    } else if (!nameEditedRef.current) {
+      setFormData((prev) => (prev.name === suggestedName ? prev : { ...prev, name: suggestedName }));
+    }
+  }, [isOpen, providerName, provider, existingNamesKey, defaultRegion]);
 
   const buildProviderSpecificData = () => {
     const data = {};
@@ -358,12 +400,16 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
         setBulkProgress({ done: plan.length, total: plan.length });
-        setBulkResult({ success: data.count || plan.length, failed: data.failed || 0 });
+        setBulkResult({
+          success: data.count ?? 0,
+          duplicates: data.duplicates ?? 0,
+          failed: data.failed ?? 0,
+        });
       } else {
-        setBulkResult({ success: 0, failed: plan.length });
+        setBulkResult({ success: 0, duplicates: 0, failed: plan.length });
       }
     } catch {
-      setBulkResult({ success: 0, failed: plan.length });
+      setBulkResult({ success: 0, duplicates: 0, failed: plan.length });
     } finally {
       setSaving(false);
       setBulkProgress(null);
@@ -383,6 +429,7 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
     if (saving && bulkProgress) return;
     setGeminiPsid("");
     setGeminiPsidts("");
+    setGeminiPsidcc("");
     setGrokSso("");
     setGrokSsoRw("");
     setFetchedModels(null);
@@ -418,8 +465,11 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
               onChange={(e) => setBulkText(e.target.value)}
             />
             {bulkResult && (
-              <div className={`text-sm font-medium ${bulkResult.failed > 0 ? "text-warning" : "text-success"}`}>
-                <span className="material-symbols-outlined text-[13px] align-[-2px] mr-1 text-success" aria-hidden="true">check_circle</span>{bulkResult.success} added{bulkResult.failed > 0 ? `, ${bulkResult.failed} failed` : ""}
+              <div className={`text-sm font-medium ${bulkResult.failed > 0 || bulkResult.duplicates > 0 ? "text-warning" : "text-success"}`}>
+                <span className="material-symbols-outlined text-[13px] align-[-2px] mr-1 text-success" aria-hidden="true">check_circle</span>
+                {bulkResult.success} added
+                {bulkResult.duplicates > 0 ? `, ${bulkResult.duplicates} duplicate skipped` : ""}
+                {bulkResult.failed > 0 ? `, ${bulkResult.failed} failed` : ""}
               </div>
             )}
             <div className="flex gap-2">
@@ -435,7 +485,10 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
         <Input
           label="Name"
           value={formData.name}
-          onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+          onChange={(e) => {
+            nameEditedRef.current = true;
+            setFormData({ ...formData, name: e.target.value });
+          }}
           placeholder={isOllamaLocal ? "Ollama Local" : "Production Key"}
         />
         {isOllamaLocal && (
@@ -699,9 +752,6 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
             )}
           </div>
         )}
-        {error && (
-          <p className="text-xs text-danger break-words">{error}</p>
-        )}
         {isCompatible && (
           <p className="text-xs text-text-muted">
             Enter the model ID exactly as your endpoint expects it and it becomes the connection default.
@@ -781,6 +831,12 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
         <p className="text-xs text-text-muted">
           Legacy manual proxy fields are still accepted by API for backward compatibility.
         </p>
+
+        {error && (
+          <div role="alert" className="rounded-md border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger-fg break-words">
+            {error}
+          </div>
+        )}
 
         <div className="flex gap-2">
           <Button onClick={handleSubmit} fullWidth disabled={saving || (!isOllamaLocal && (!formData.name || !formData.apiKey)) || (isCompatible && !formData.defaultModel.trim()) || (isAzure && (!azureData.azureEndpoint || !azureData.deployment || !azureData.organization || (azureData.deploymentMode === "pool" && !azurePool.length))) || (isCloudflareAi && !cloudflareData.accountId)}>
